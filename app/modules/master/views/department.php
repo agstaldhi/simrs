@@ -57,7 +57,7 @@ $departments = $data['departments'] ?? [];
                                                     <button 
                                                         type="button" 
                                                         class="btn btn-sm btn-info btn-accessible-sm" 
-                                                        onclick="editDept(<?= htmlspecialchars(json_encode($dept)) ?>)"
+                                                        onclick="editDept(<?= e(json_encode($dept) ?: '{}') ?>)"
                                                         title="Ubah data">
                                                         Ubah
                                                     </button>

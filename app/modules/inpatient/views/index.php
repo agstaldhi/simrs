@@ -1,25 +1,17 @@
-<?php
-/**
- * Inpatient (Rawat Inap) Dashboard View
- */
-?>
-
 <div class="inpatient-container mt-3">
-    
-    <!-- Page Header -->
     <div class="page-header mb-4" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
         <div>
-            <h1 class="font-xl font-bold">🏥 Pelayanan Rawat Inap (Ranap)</h1>
-            <p class="text-muted font-md">Kelola pasien rawat inap, monitoring kapasitas bed (*Bed Occupancy Rate*), dan asuhan keperawatan.</p>
+            <h1 class="font-xl font-bold">Pelayanan Rawat Inap (Ranap)</h1>
+            <p class="text-muted font-md">Kelola pasien rawat inap, monitoring kapasitas bed (<em>Bed Occupancy Rate</em>), dan asuhan keperawatan.</p>
         </div>
-        
+
         <div style="display: flex; gap: 8px;">
             <a href="<?= url('inpatient/beds') ?>" class="btn btn-light btn-accessible-lg" style="text-decoration: none; padding: 12px 20px; border: 1px solid #ccc; font-weight: bold; display: inline-flex; align-items: center; gap: 8px; background-color: #f8f9fa;">
-                🛏️ Status Bed
+                Status Bed
             </a>
             <?php if (in_array('patients.create', $_SESSION['permissions'] ?? [])): ?>
                 <a href="<?= url('inpatient/create') ?>" class="btn btn-primary btn-accessible-lg" style="text-decoration: none; padding: 12px 24px; font-weight: bold; display: inline-flex; align-items: center; gap: 8px; color: #fff; background-color: #007bff; border-radius: 4px;">
-                    ➕ Admisi Rawat Inap
+                    + Admisi Rawat Inap
                 </a>
             <?php endif; ?>
         </div>
@@ -34,9 +26,9 @@
             <small class="text-muted font-sm">Efektivitas penggunaan tempat tidur rawat inap.</small>
         </div>
         <!-- Active Patients Card -->
-        <div class="card shadow-sm" style="background-color: #e7f5ff; border-left: 5px solid #1c7ed6; border-radius: 6px; padding: 16px;">
-            <span class="text-muted font-sm font-bold d-block" style="color: #1c7ed6 !important;">PASIEN AKTIF RAWAT INAP</span>
-            <h2 class="font-xxl font-bold mt-2" style="color: #1c7ed6;"><?= e($stats['occupied_beds']) ?></h2>
+        <div class="card shadow-sm" style="background-color: var(--color-brand-primary-wash); border-left: 5px solid var(--color-brand-primary); border-radius: 12px; padding: 16px;">
+            <span class="text-muted font-sm font-bold d-block" style="color: var(--color-brand-primary-hover) !important;">PASIEN AKTIF RAWAT INAP</span>
+            <h2 class="font-xxl font-bold mt-2" style="color: var(--color-brand-primary-hover);"><?= e($stats['occupied_beds']) ?></h2>
             <small class="text-muted font-sm">Pasien yang saat ini sedang dirawat.</small>
         </div>
         <!-- Available Beds Card -->
@@ -56,7 +48,7 @@
     <!-- Active Admissions Table Card -->
     <div class="card shadow-sm">
         <div class="card-header p-3" style="background-color: #f1f3f5; border-bottom: 1px solid #dee2e6;">
-            <h3 class="font-md font-bold mb-0">📋 Daftar Pasien Aktif Rawat Inap</h3>
+            <h3 class="font-md font-bold mb-0">Daftar Pasien Aktif Rawat Inap</h3>
         </div>
         <div class="card-body p-0">
             <div class="table-responsive">
@@ -86,7 +78,7 @@
                                         <span style="font-family: monospace; color: #495057; font-weight: bold;"><?= e($adm['visit_number']) ?></span>
                                     </td>
                                     <td style="padding: 16px;" class="font-md">
-                                        <span class="badge" style="background-color: #e7f5ff; color: #1c7ed6; padding: 4px 8px; border-radius: 4px; font-weight: bold;">
+                                        <span class="badge" style="background-color: var(--color-brand-primary-wash); color: var(--color-brand-primary-hover); padding: 4px 8px; border-radius: 6px; font-weight: bold; font-family: var(--font-mono);">
                                             <?= e($adm['medical_record_number']) ?>
                                         </span>
                                     </td>
@@ -99,14 +91,14 @@
                                         <span class="text-muted font-sm d-block">Kode: <?= e($adm['room_code']) ?> (Lantai <?= e($adm['floor']) ?> - <?= e($adm['building']) ?>)</span>
                                     </td>
                                     <td style="padding: 16px;" class="font-md">
-                                        <?= date('d-m-Y H:i', strtotime($adm['visit_date'])) ?>
+                                        <?= e(formatDatetime($adm['visit_date'] ?? null, 'd-m-Y H:i')) ?>
                                     </td>
                                     <td style="padding: 16px;" class="font-md">
                                         <?= e($adm['doctor_name']) ?>
                                     </td>
                                     <td style="padding: 16px; text-align: center;" class="font-md">
                                         <a href="<?= url('inpatient/detail/' . $adm['id']) ?>" class="btn btn-info" style="text-decoration: none; padding: 8px 16px; font-size: 14px; font-weight: bold; background-color: #17a2b8; color: #fff; border-radius: 4px; display: inline-flex; align-items: center; gap: 4px;">
-                                            📝 Asuhan & SOAP
+                                            Asuhan & SOAP
                                         </a>
                                     </td>
                                 </tr>

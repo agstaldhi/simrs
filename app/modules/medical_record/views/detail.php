@@ -9,10 +9,17 @@ $allergies = $data['allergies'] ?? [];
 $prescriptions = $data['prescriptions'] ?? [];
 $labOrders = $data['labOrders'] ?? [];
 
-// Helper functions for age
-$birthDate = new DateTime($record['birth_date']);
-$today = new DateTime($record['visit_date'] ?? 'now');
-$age = $birthDate->diff($today);
+$ageLabel = '-';
+if (!empty($record['birth_date'])) {
+    try {
+        $birthDate = new DateTime((string) $record['birth_date']);
+        $today = new DateTime(!empty($record['visit_date']) ? (string) $record['visit_date'] : 'now');
+        $age = $birthDate->diff($today);
+        $ageLabel = $age->y . ' Tahun, ' . $age->m . ' Bulan';
+    } catch (\Exception $e) {
+        $ageLabel = '-';
+    }
+}
 
 $consciousnessLevels = [
     'compos_mentis' => 'Compos Mentis (Sadar Penuh)',
@@ -36,38 +43,38 @@ $reactionSeverities = [
             <div style="display: flex; align-items: center; gap: 15px; flex-wrap: wrap;">
                 <h1 class="page-title font-xl" style="display: inline-block; margin-bottom: 0; vertical-align: middle;">Rekam Medis Elektronik (RME)</h1>
                 <?php if ($record['record_status'] === 'verified'): ?>
-                    <span class="badge bg-success font-bold font-sm py-2 px-3" style="border-radius: 4px; display: inline-flex; align-items: center; gap: 6px; background-color: #2b8a3e; color: #fff; vertical-align: middle; margin-left: 10px;">
-                        🔒 TERVERIFIKASI & TERKUNCI
+                    <span class="badge badge-success">
+                        <?= lucide_icon('lock', '', 14) ?> TERVERIFIKASI &amp; TERKUNCI
                     </span>
                 <?php else: ?>
-                    <span class="badge bg-warning font-bold font-sm py-2 px-3" style="border-radius: 4px; display: inline-flex; align-items: center; gap: 6px; background-color: #f0a92e; color: #fff; vertical-align: middle; margin-left: 10px;">
-                        ✍️ DRAF PEMERIKSAAN
+                    <span class="badge badge-warning">
+                        <?= lucide_icon('file-text', '', 14) ?> DRAF PEMERIKSAAN
                     </span>
                 <?php endif; ?>
             </div>
-            <p class="page-subtitle text-muted font-md mt-1">Nomor Pemeriksaan Kunjungan: <strong class="text-primary"><?= e($record['visit_number'] ?? 'UMUM') ?></strong></p>
+            <p class="page-subtitle text-muted mt-1">Nomor Pemeriksaan Kunjungan: <strong class="text-primary font-monospace"><?= e($record['visit_number'] ?? 'UMUM') ?></strong></p>
         </div>
-        <div class="page-action" style="display: flex; gap: 10px; align-items: center;">
-            <a href="<?= url('medical-record') ?>" class="btn btn-outline-secondary font-bold font-md" style="text-decoration: none; padding: 10px 20px; border: 1px solid #ccc; border-radius: 4px; color: #333; display: inline-flex; align-items: center; gap: 5px;">
-                <i class="fa fa-arrow-left"></i> Kembali
+        <div class="page-actions">
+            <a href="<?= url('medical-record') ?>" class="btn btn-secondary">
+                &larr; Kembali
             </a>
             <?php if ($record['record_status'] !== 'verified' && in_array('medical_records.edit', $_SESSION['permissions'] ?? [])): ?>
                 <form action="<?= url('medical-record/verify/' . $record['id']) ?>" method="POST" style="display: inline;" onsubmit="return confirm('Apakah Anda yakin ingin memverifikasi dan mengunci rekam medis ini? Setelah dikunci, data klinis ini tidak dapat diubah kembali sesuai Permenkes 24/2022.');">
                     <?= CSRF::getField() ?>
-                    <button type="submit" class="btn btn-success font-bold font-md" style="background-color: #2b8a3e; border: none; padding: 10px 20px; color: #fff; border-radius: 4px; cursor: pointer; display: inline-flex; align-items: center; gap: 8px;">
-                        🔒 Verifikasi & Kunci
+                    <button type="submit" class="btn btn-success">
+                        <?= lucide_icon('lock', '', 14) ?> Verifikasi &amp; Kunci
                     </button>
                 </form>
             <?php endif; ?>
-            <button onclick="window.print()" class="btn btn-primary font-bold font-md" style="padding: 10px 20px; border-radius: 4px; border: none; background-color: #007bff; color: #fff; cursor: pointer; display: inline-flex; align-items: center; gap: 5px;">
-                <i class="fa fa-print"></i> Cetak Lembar RME
+            <button type="button" onclick="window.print()" class="btn btn-primary">
+                Cetak Lembar RME
             </button>
         </div>
     </div>
 
-    <!-- Patient Header Card -->
-    <div class="card accessible-card mb-4" style="border-left: 5px solid <?= $record['record_status'] === 'verified' ? '#2b8a3e' : 'var(--primary-color)' ?>;">
-        <div class="card-body">
+    <!-- Patient Header Banner -->
+    <div class="patient-banner card mb-4">
+        <div class="card-body w-100">
             <div class="row">
                 <div class="col-md-3 border-end">
                     <small class="text-muted d-block font-md">NOMOR REKAM MEDIS</small>
@@ -77,7 +84,7 @@ $reactionSeverities = [
                 </div>
                 <div class="col-md-3 border-end">
                     <small class="text-muted d-block font-md">UMUR / TANGGAL LAHIR</small>
-                    <strong class="font-md d-block"><?= $age->y ?> Tahun, <?= $age->m ?> Bulan / <?= date('d-m-Y', strtotime($record['birth_date'])) ?></strong>
+                    <strong class="font-md d-block"><?= e($ageLabel) ?> / <?= e(formatDate($record['birth_date'] ?? null, 'd-m-Y')) ?></strong>
                     <small class="text-muted d-block font-md mt-2">METODE PEMBAYARAN</small>
                     <strong class="font-md d-block text-highlight"><?= strtoupper(e($record['insurance_type'] ?? 'UMUM')) ?></strong>
                 </div>
@@ -91,7 +98,7 @@ $reactionSeverities = [
                     <small class="text-muted d-block font-md">GOLONGAN DARAH</small>
                     <strong class="font-md d-block"><?= e($record['blood_type'] ?? '-') ?></strong>
                     <small class="text-muted d-block font-md mt-2">TANGGAL KUNJUNGAN</small>
-                    <strong class="font-md d-block"><?= date('d/m/Y H:i', strtotime($record['created_at'])) ?></strong>
+                    <strong class="font-md d-block"><?= e(formatDatetime($record['created_at'] ?? null, 'd/m/Y H:i')) ?></strong>
                 </div>
             </div>
             
@@ -99,7 +106,7 @@ $reactionSeverities = [
                 <div class="border-top mt-3 pt-3 font-md" style="display: flex; align-items: center; gap: 10px; color: #2b8a3e;">
                     <i class="fa fa-check-circle" style="font-size: 18px;"></i>
                     <span>
-                        <strong>Rekam Medis Terverifikasi:</strong> Disahkan secara elektronik oleh <strong>Dr. <?= e($record['verifier_name'] ?? $record['doctor_name']) ?></strong> pada <?= date('d/m/Y H:i', strtotime($record['verified_at'])) ?> (Sesuai dengan Permenkes No. 24 Tahun 2022 tentang Rekam Medis).
+                        <strong>Rekam Medis Terverifikasi:</strong> Disahkan secara elektronik oleh <strong>Dr. <?= e($record['verifier_name'] ?? $record['doctor_name']) ?></strong> pada <?= e(formatDatetime($record['verified_at'] ?? null, 'd/m/Y H:i')) ?> (Sesuai dengan Permenkes No. 24 Tahun 2022 tentang Rekam Medis).
                     </span>
                 </div>
             <?php endif; ?>
@@ -116,9 +123,9 @@ $reactionSeverities = [
                     <ul class="mb-0 font-md">
                         <?php foreach ($allergies as $allergy): ?>
                             <li>
-                                <strong><?= e($allergy['allergen']) ?></strong> (Kategori: <?= ucfirst($allergy['allergy_type']) ?>) - 
+                                <strong><?= e($allergy['allergen']) ?></strong> (Kategori: <?= e(ucfirst((string) $allergy['allergy_type'])) ?>) - 
                                 Reaksi: <em><?= e($allergy['reaction'] ?: 'Tidak spesifik') ?></em> - 
-                                Tingkat Keparahan: <strong class="text-danger"><?= $reactionSeverities[$allergy['severity']] ?? ucfirst($allergy['severity']) ?></strong>
+                                Tingkat Keparahan: <strong class="text-danger"><?= e($reactionSeverities[$allergy['severity']] ?? ucfirst((string) $allergy['severity'])) ?></strong>
                             </li>
                         <?php endforeach; ?>
                     </ul>
@@ -227,8 +234,8 @@ $reactionSeverities = [
                                 <div class="col-md-6 mb-2">
                                     <strong>Rencana Kontrol / Rujukan:</strong>
                                     <p class="text-muted mb-0"><?= e($record['follow_up_plan']) ?> 
-                                        <?php if ($record['follow_up_date']): ?>
-                                            pada tanggal <strong><?= date('d-m-Y', strtotime($record['follow_up_date'])) ?></strong>
+                                        <?php if (!empty($record['follow_up_date'])): ?>
+                                            pada tanggal <strong><?= e(formatDate($record['follow_up_date'], 'd-m-Y')) ?></strong>
                                         <?php endif; ?>
                                     </p>
                                 </div>
@@ -325,24 +332,48 @@ $reactionSeverities = [
                 </div>
                 <div class="card-body">
                     <?php if (empty($prescriptions)): ?>
-                        <p class="text-muted mb-0 font-md">Belum ada resep obat yang diorder dari kunjungan ini.</p>
+                        <p class="text-muted mb-3 font-md">Belum ada resep obat yang diorder dari kunjungan ini.</p>
                     <?php else: ?>
                         <?php foreach ($prescriptions as $pres): ?>
                             <div class="border rounded p-3 mb-3 bg-light">
                                 <div class="d-flex justify-content-between mb-2">
                                     <strong class="text-primary font-md"><?= e($pres['prescription_number']) ?></strong>
-                                    <span class="badge bg-soft-info text-info"><?= ucfirst($pres['status']) ?></span>
+                                    <span class="badge bg-soft-info text-info"><?= e(ucfirst((string) $pres['status'])) ?></span>
                                 </div>
                                 <ul class="list-unstyled mb-0 font-md">
                                     <?php foreach ($pres['items'] as $item): ?>
                                         <li class="mb-1 border-bottom pb-1">
-                                            <span class="font-bold text-dark"><?= e($item['medicine_name']) ?></span> (<?= $item['quantity'] ?> <?= e($item['unit_price'] ? 'tablet' : 'pcs') ?>)
+                                            <span class="font-bold text-dark"><?= e($item['medicine_name']) ?></span> (<?= (int) $item['quantity'] ?> <?= e($item['unit'] ?: 'unit') ?>)
                                             <div class="text-muted"><small>Dosis: <?= e($item['dosage']) ?> | <?= e($item['frequency']) ?></small></div>
                                         </li>
                                     <?php endforeach; ?>
                                 </ul>
                             </div>
                         <?php endforeach; ?>
+                    <?php endif; ?>
+
+                    <?php if (Auth::can('pharmacy.create_prescription') && !empty($medicines)): ?>
+                        <form action="<?= url('medical-record/prescription/store/' . (int) $record['id']) ?>" method="POST" class="border-top pt-3 mt-2">
+                            <?= CSRF::getField() ?>
+                            <div class="font-bold font-sm mb-2">Tambah Order Resep Obat (Dengan Peringatan Alergi CDS)</div>
+                            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px;" class="mb-2">
+                                <select name="medicine_id" class="form-control" required>
+                                    <option value="">-- Pilih Obat --</option>
+                                    <?php foreach ($medicines as $m): ?>
+                                        <option value="<?= (int) $m['id'] ?>"><?= e($m['name']) ?> (<?= e($m['unit']) ?>)</option>
+                                    <?php endforeach; ?>
+                                </select>
+                                <input type="number" name="quantity" class="form-control" min="1" value="10" placeholder="Jumlah" required>
+                                <input type="text" name="dosage" class="form-control" value="3x1" placeholder="Dosis (3x1)" required>
+                                <input type="text" name="frequency" class="form-control" value="Sesudah makan" placeholder="Aturan pakai">
+                            </div>
+                            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
+                                <label class="font-xs text-muted" style="display: inline-flex; align-items: center; gap: 6px;">
+                                    <input type="checkbox" name="confirm_allergy_override" value="1"> Override dokter jika ada kecocokan alergi
+                                </label>
+                                <button type="submit" class="btn btn-sm btn-primary font-bold">Kirim Resep ke Farmasi</button>
+                            </div>
+                        </form>
                     <?php endif; ?>
                 </div>
             </div>
@@ -354,27 +385,55 @@ $reactionSeverities = [
                 </div>
                 <div class="card-body">
                     <?php if (empty($labOrders)): ?>
-                        <p class="text-muted mb-0 font-md">Belum ada hasil lab yang diorder pada kunjungan ini.</p>
+                        <p class="text-muted mb-3 font-md">Belum ada hasil lab yang diorder pada kunjungan ini.</p>
                     <?php else: ?>
                         <?php foreach ($labOrders as $order): ?>
                             <div class="border rounded p-3 mb-3 bg-light">
                                 <div class="d-flex justify-content-between mb-2">
                                     <strong class="text-primary font-md"><?= e($order['order_number']) ?></strong>
-                                    <span class="badge bg-soft-success text-success"><?= ucfirst($order['order_status']) ?></span>
+                                    <span class="badge bg-soft-success text-success"><?= e(ucfirst((string) $order['order_status'])) ?></span>
                                 </div>
                                 <ul class="list-unstyled mb-0 font-md">
                                     <?php foreach ($order['items'] as $item): ?>
                                         <li class="mb-2 border-bottom pb-1">
                                             <div class="font-bold text-dark"><?= e($item['test_name']) ?></div>
                                             <div class="d-flex justify-content-between font-md">
-                                                <span>Hasil: <strong class="<?= $item['result_flag'] !== 'normal' ? 'text-danger' : 'text-success' ?>"><?= e($item['result_value'] ?? '-') ?></strong> <?= e($item['result_unit']) ?></span>
-                                                <small class="text-muted">Rujukan: <?= e($item['reference_range']) ?></small>
+                                                <?php
+                                                $flag = $item['result_flag'] ?? null;
+                                                $flagClass = empty($flag) ? 'text-muted' : ($flag !== 'normal' ? 'text-danger' : 'text-success');
+                                                ?>
+                                                <span>Hasil: <strong class="<?= $flagClass ?>"><?= e($item['result_value'] ?? 'Menunggu') ?></strong> <?= e($item['result_unit'] ?? '') ?></span>
+                                                <small class="text-muted">Rujukan: <?= e($item['reference_range'] ?? '-') ?></small>
                                             </div>
                                         </li>
                                     <?php endforeach; ?>
                                 </ul>
                             </div>
                         <?php endforeach; ?>
+                    <?php endif; ?>
+
+                    <?php if (Auth::can('lab.create_order') && !empty($labTemplates)): ?>
+                        <form action="<?= url('medical-record/lab-order/store/' . (int) $record['id']) ?>" method="POST" class="border-top pt-3 mt-2">
+                            <?= CSRF::getField() ?>
+                            <div class="font-bold font-sm mb-2">Order Pemeriksaan Laboratorium</div>
+                            <div style="max-height: 140px; overflow-y: auto; border: 1px solid #e2e8f0; border-radius: 6px; padding: 8px;" class="mb-2">
+                                <?php foreach ($labTemplates as $tpl): ?>
+                                    <label style="display: block; font-size: 13px; margin-bottom: 4px; cursor: pointer;">
+                                        <input type="checkbox" name="lab_template_ids[]" value="<?= (int) $tpl['id'] ?>">
+                                        <?= e($tpl['name']) ?> <small class="text-muted">(<?= e($tpl['category']) ?> - <?= formatRupiah($tpl['price'] ?? 0) ?>)</small>
+                                    </label>
+                                <?php endforeach; ?>
+                            </div>
+                            <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+                                <select name="priority" class="form-control" style="max-width: 150px;">
+                                    <option value="routine">Routine</option>
+                                    <option value="urgent">Urgent</option>
+                                    <option value="stat">STAT (Cito)</option>
+                                </select>
+                                <input type="text" name="clinical_info" class="form-control" style="flex: 1;" placeholder="Indikasi klinis singkat...">
+                                <button type="submit" class="btn btn-sm btn-primary font-bold">Kirim Order Lab</button>
+                            </div>
+                        </form>
                     <?php endif; ?>
                 </div>
             </div>

@@ -1,38 +1,28 @@
-<?php
-/**
- * Users management view
- * Displays a list of all system users and an inline form for registering a new employee user.
- */
-?>
-
 <div class="users-container mt-3">
-    
-    <!-- Page Header -->
     <div class="page-header mb-4" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
         <div>
-            <h1 class="font-xl font-bold">👥 Manajemen User</h1>
+            <h1 class="font-xl font-bold">Manajemen User</h1>
             <p class="text-muted font-md">Kelola hak login akun pegawai, kata sandi, dan pembagian tugas operasional rumah sakit.</p>
         </div>
-        
+
         <?php if ($action === 'list'): ?>
             <a href="<?= url('settings/users?action=add') ?>" class="btn btn-primary btn-accessible-lg" style="text-decoration: none; padding: 12px 24px; font-weight: bold; display: inline-flex; align-items: center; gap: 8px;">
-                ➕ Tambah User Baru
+                + Tambah User Baru
             </a>
         <?php else: ?>
             <a href="<?= url('settings/users') ?>" class="btn btn-light btn-accessible-lg" style="text-decoration: none; padding: 12px 24px; font-weight: bold; border: 1px solid #ccc;">
-                ◀️ Kembali ke Daftar
+                &laquo; Kembali ke Daftar
             </a>
         <?php endif; ?>
     </div>
 
-    <!-- FORM TAMBAH/EDIT USER (Inline Page Action) -->
     <?php if ($action === 'add' || $action === 'edit'): ?>
-        <?php 
+        <?php
         $isEdit = ($action === 'edit');
         $formAction = $isEdit ? url('settings/users/update/' . $editingUser['id']) : url('settings/users/store');
-        $formTitle = $isEdit ? '📝 Formulir Edit Data User Pegawai' : '📝 Formulir Pendaftaran User Pegawai';
-        $submitBtnText = $isEdit ? '💾 Simpan Perubahan' : '💾 Daftarkan Pegawai';
-        
+        $formTitle = $isEdit ? 'Formulir Edit Data User Pegawai' : 'Formulir Pendaftaran User Pegawai';
+        $submitBtnText = $isEdit ? 'Simpan Perubahan' : 'Daftarkan Pegawai';
+
         $valUsername = $isEdit ? $editingUser['username'] : old('username');
         $valFullName = $isEdit ? $editingUser['full_name'] : old('full_name');
         $valEmail = $isEdit ? $editingUser['email'] : old('email');
@@ -48,8 +38,6 @@
                     <?= CSRF::getField() ?>
 
                     <div class="form-grid" style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px; flex-wrap: wrap;">
-                        
-                        <!-- Left Side Inputs -->
                         <div class="grid-col">
                             <div class="form-group mb-3">
                                 <label for="username" class="font-md font-bold mb-1 d-block">Username / ID Pegawai <span class="text-danger">*</span></label>
@@ -167,7 +155,7 @@
                                             <form action="<?= url('settings/users/toggle-active/' . $user['id']) ?>" method="POST" style="display:inline;" onsubmit="return handleToggleActive(event, this);">
                                                 <?= CSRF::getField() ?>
                                                 <button type="submit" class="btn btn-sm <?= $user['is_active'] == 1 ? 'btn-success' : 'btn-danger' ?>" style="font-weight:bold; border-radius: 4px; padding: 4px 10px; border: none; cursor: pointer;" <?= $_SESSION['user_id'] == $user['id'] ? 'disabled style="opacity: 0.6; cursor: not-allowed;"' : '' ?>>
-                                                    <?= $user['is_active'] == 1 ? '🟢 Aktif' : '🔴 Nonaktif' ?>
+                                                    <?= $user['is_active'] == 1 ? 'Aktif' : 'Nonaktif' ?>
                                                 </button>
                                             </form>
                                         </td>
@@ -177,13 +165,13 @@
                                         <td style="padding: 16px; text-align: center;" class="font-md">
                                             <div style="display: flex; gap: 8px; justify-content: center; align-items: center;">
                                                 <a href="<?= url('settings/users?action=edit&id=' . $user['id']) ?>" class="btn btn-sm btn-info" style="text-decoration: none; padding: 6px 12px; font-weight: bold; border-radius: 4px; color: #fff; background-color: #17a2b8; border: none;" title="Edit Data">
-                                                    ✏️ Edit
+                                                    Edit
                                                 </a>
                                                 <?php if ($_SESSION['user_id'] != $user['id']): ?>
                                                     <form action="<?= url('settings/users/delete/' . $user['id']) ?>" method="POST" style="display: inline;" onsubmit="return confirm('Apakah Anda yakin ingin menghapus user ini? Semua data login user akan dihapus permanen.');">
                                                         <?= CSRF::getField() ?>
                                                         <button type="submit" class="btn btn-sm btn-danger" style="padding: 6px 12px; font-weight: bold; border-radius: 4px; color: #fff; background-color: #dc3545; border: none; cursor: pointer;" title="Hapus User">
-                                                            🗑️ Hapus
+                                                            Hapus
                                                         </button>
                                                     </form>
                                                 <?php endif; ?>
@@ -217,11 +205,11 @@
                         if (data.is_active === 1) {
                             btn.className = 'btn btn-sm btn-success';
                             btn.style.backgroundColor = '';
-                            btn.innerHTML = '🟢 Aktif';
+                            btn.textContent = 'Aktif';
                         } else {
                             btn.className = 'btn btn-sm btn-danger';
                             btn.style.backgroundColor = '';
-                            btn.innerHTML = '🔴 Nonaktif';
+                            btn.textContent = 'Nonaktif';
                         }
                         alert(data.message);
                     } else {

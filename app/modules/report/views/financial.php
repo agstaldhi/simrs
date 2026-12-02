@@ -45,24 +45,23 @@ foreach ($paymentMethods as $method) {
         </div>
     </div>
 
-    <!-- Summary KPI Cards -->
     <div class="stats-grid mt-4">
         <div class="stat-card">
-            <div class="stat-icon bg-soft-success text-success">💵</div>
+            <div class="stat-icon bg-soft-success text-success"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg></div>
             <div class="stat-details">
                 <span class="stat-label font-md text-muted">Omset Tindakan & Layanan</span>
                 <span class="stat-number font-xl font-bold"><?= formatRupiah($totalCategoryIncome) ?></span>
             </div>
         </div>
         <div class="stat-card">
-            <div class="stat-icon bg-soft-primary text-primary">💳</div>
+            <div class="stat-icon bg-soft-primary text-primary"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="1" y="4" width="22" height="16" rx="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg></div>
             <div class="stat-details">
                 <span class="stat-label font-md text-muted">Dana Kasir Diterima</span>
                 <span class="stat-number font-xl font-bold"><?= formatRupiah($totalPaymentReceived) ?></span>
             </div>
         </div>
         <div class="stat-card">
-            <div class="stat-icon bg-soft-info text-info">📊</div>
+            <div class="stat-icon bg-soft-info text-info"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg></div>
             <div class="stat-details">
                 <span class="stat-label font-md text-muted">Periode Analisis</span>
                 <span class="stat-number font-xl font-bold"><?= e($monthsIndo[$month] ?? '') ?> <?= e($year) ?></span>
@@ -140,7 +139,7 @@ foreach ($paymentMethods as $method) {
                                         ?>
                                         <tr>
                                             <td class="font-bold text-primary"><?= e($label) ?></td>
-                                            <td class="text-center"><?= number_format($detail['item_count']) ?> kali</td>
+                                            <td class="text-center"><?= number_format((float) ($detail['item_count'] ?? 0)) ?> kali</td>
                                             <td class="text-right font-bold"><?= formatRupiah($detail['total_amount']) ?></td>
                                         </tr>
                                     <?php endforeach; ?>
@@ -181,7 +180,7 @@ foreach ($paymentMethods as $method) {
                                                     <?= strtoupper(e($method['payment_method'])) ?>
                                                 </span>
                                             </td>
-                                            <td class="text-center"><?= number_format($method['tx_count']) ?> Trx</td>
+                                            <td class="text-center"><?= number_format((float) ($method['tx_count'] ?? 0)) ?> Trx</td>
                                             <td class="text-right font-bold text-success"><?= formatRupiah($method['total_amount']) ?></td>
                                         </tr>
                                     <?php endforeach; ?>

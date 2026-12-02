@@ -8,9 +8,6 @@
 
 class MasterController extends Controller
 {
-    /**
-     * Constructor - Require admin access for all master data operations
-     */
     public function __construct()
     {
         $this->requireAuth();
@@ -20,9 +17,6 @@ class MasterController extends Controller
         }
     }
 
-    /**
-     * View and Edit Hospital Info
-     */
     public function hospital()
     {
         $hospital = Database::fetchOne("SELECT * FROM hospital_info LIMIT 1");
@@ -35,9 +29,6 @@ class MasterController extends Controller
         $this->view('master/views/hospital', $data);
     }
 
-    /**
-     * Update Hospital Info
-     */
     public function updateHospital()
     {
         if (!isPost()) {
@@ -79,9 +70,6 @@ class MasterController extends Controller
         $this->redirect('master/hospital');
     }
 
-    /**
-     * View Departments
-     */
     public function department()
     {
         $departments = Database::fetchAll("SELECT * FROM departments ORDER BY code ASC");
@@ -94,9 +82,6 @@ class MasterController extends Controller
         $this->view('master/views/department', $data);
     }
 
-    /**
-     * Store Department
-     */
     public function storeDepartment()
     {
         if (!isPost()) {
@@ -126,9 +111,6 @@ class MasterController extends Controller
         $this->redirect('master/department');
     }
 
-    /**
-     * Update Department
-     */
     public function updateDepartment($id)
     {
         if (!isPost()) {
@@ -157,9 +139,6 @@ class MasterController extends Controller
         $this->redirect('master/department');
     }
 
-    /**
-     * Delete Department
-     */
     public function deleteDepartment($id)
     {
         if (!isPost()) {
@@ -169,7 +148,6 @@ class MasterController extends Controller
         $this->requireCsrf();
         
         try {
-            // Soft delete or hard delete depending on requirement. We will toggle is_active to 0
             Database::update('departments', ['is_active' => 0], ['id' => $id]);
             $this->logAudit('delete', 'master', 'departments', $id, 'Menonaktifkan departemen (ID: ' . $id . ')');
             $this->setFlash('success', 'Departemen berhasil dinonaktifkan.');
@@ -181,9 +159,6 @@ class MasterController extends Controller
         $this->redirect('master/department');
     }
 
-    /**
-     * View Doctors
-     */
     public function doctor()
     {
         $doctors = Database::fetchAll(
@@ -212,9 +187,6 @@ class MasterController extends Controller
         $this->view('master/views/doctor', $data);
     }
 
-    /**
-     * Store Doctor
-     */
     public function storeDoctor()
     {
         if (!isPost()) {
@@ -247,9 +219,6 @@ class MasterController extends Controller
         $this->redirect('master/doctor');
     }
 
-    /**
-     * Update Doctor
-     */
     public function updateDoctor($id)
     {
         if (!isPost()) {
@@ -280,9 +249,6 @@ class MasterController extends Controller
         $this->redirect('master/doctor');
     }
 
-    /**
-     * Delete Doctor
-     */
     public function deleteDoctor($id)
     {
         if (!isPost()) {
@@ -303,9 +269,6 @@ class MasterController extends Controller
         $this->redirect('master/doctor');
     }
 
-    /**
-     * View Polyclinics
-     */
     public function polyclinic()
     {
         $polyclinics = Database::fetchAll(
@@ -326,9 +289,6 @@ class MasterController extends Controller
         $this->view('master/views/polyclinic', $data);
     }
 
-    /**
-     * Store Polyclinic
-     */
     public function storePolyclinic()
     {
         if (!isPost()) {
@@ -357,9 +317,6 @@ class MasterController extends Controller
         $this->redirect('master/polyclinic');
     }
 
-    /**
-     * Update Polyclinic
-     */
     public function updatePolyclinic($id)
     {
         if (!isPost()) {
@@ -387,9 +344,6 @@ class MasterController extends Controller
         $this->redirect('master/polyclinic');
     }
 
-    /**
-     * Delete Polyclinic
-     */
     public function deletePolyclinic($id)
     {
         if (!isPost()) {

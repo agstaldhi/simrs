@@ -1,108 +1,122 @@
 /**
- * SIMRS - Mobile Menu Handler
- * Handles hamburger menu for mobile/tablet devices
+ * SIMRS & Public Portal - Navigation Drawer & Responsive Menu Handler
  */
-
 (function () {
   "use strict";
 
-  // DOM Elements
+  // 1. SIMRS Internal Sidebar Toggle (Mobile Drawer + Desktop Collapse)
   const mobileMenuToggle = document.getElementById("mobileMenuToggle");
+  const desktopSidebarToggle = document.getElementById("desktopSidebarToggle");
   const mobileMenuClose = document.getElementById("mobileMenuClose");
   const sidebar = document.getElementById("sidebar");
   const overlay = document.getElementById("mobileMenuOverlay");
 
-  // Check if elements exist
-  if (!mobileMenuToggle || !sidebar || !overlay) {
-    console.warn("Mobile menu elements not found");
-    return;
-  }
-
-  /**
-   * Open mobile menu
-   */
-  function openMenu() {
-    sidebar.classList.add("active");
+  function openMobileSidebar() {
+    if (!sidebar || !overlay) return;
+    sidebar.classList.add("mobile-open");
     overlay.classList.add("active");
-    document.body.style.overflow = "hidden"; // Prevent scroll
+    if (mobileMenuToggle) mobileMenuToggle.setAttribute("aria-expanded", "true");
+    document.body.style.overflow = "hidden";
   }
 
-  /**
-   * Close mobile menu
-   */
-  function closeMenu() {
-    sidebar.classList.remove("active");
+  function closeMobileSidebar() {
+    if (!sidebar || !overlay) return;
+    sidebar.classList.remove("mobile-open");
     overlay.classList.remove("active");
-    document.body.style.overflow = ""; // Restore scroll
+    if (mobileMenuToggle) mobileMenuToggle.setAttribute("aria-expanded", "false");
+    document.body.style.overflow = "";
   }
 
-  /**
-   * Toggle mobile menu
-   */
-  function toggleMenu() {
-    if (sidebar.classList.contains("active")) {
-      closeMenu();
-    } else {
-      openMenu();
-    }
+  if (mobileMenuToggle && sidebar) {
+    mobileMenuToggle.addEventListener("click", function () {
+      if (sidebar.classList.contains("mobile-open")) {
+        closeMobileSidebar();
+      } else {
+        openMobileSidebar();
+      }
+    });
   }
 
-  // Event Listeners
-  mobileMenuToggle.addEventListener("click", toggleMenu);
+  if (desktopSidebarToggle && sidebar) {
+    desktopSidebarToggle.addEventListener("click", function () {
+      const collapsed = sidebar.classList.toggle("collapsed");
+      desktopSidebarToggle.setAttribute("aria-expanded", collapsed ? "false" : "true");
+    });
+  }
 
   if (mobileMenuClose) {
-    mobileMenuClose.addEventListener("click", closeMenu);
+    mobileMenuClose.addEventListener("click", closeMobileSidebar);
   }
 
-  overlay.addEventListener("click", closeMenu);
+  if (overlay) {
+    overlay.addEventListener("click", closeMobileSidebar);
+  }
 
+  if (sidebar) {
+    sidebar.querySelectorAll(".nav-link").forEach(function (link) {
+      link.addEventListener("click", function () {
+        if (window.innerWidth < 992) {
+          closeMobileSidebar();
+        }
+      });
+    });
 
+    sidebar.addEventListener("keydown", function (e) {
+      if (e.key === "Tab" && sidebar.classList.contains("mobile-open")) {
+        const focusable = sidebar.querySelectorAll(
+          'button, a, input, select, textarea, [tabindex]:not([tabindex="-1"])'
+        );
+        if (!focusable.length) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          last.focus();
+          e.preventDefault();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          first.focus();
+          e.preventDefault();
+        }
+      }
+    });
+  }
 
-  // Close menu on window resize (desktop)
+  // 2. Public Hospital Portal Mobile Drawer
+  const pubToggle = document.getElementById("pubMobileToggle");
+  const pubDrawer = document.getElementById("pubMobileDrawer");
+
+  function setPubDrawer(open) {
+    if (!pubToggle || !pubDrawer) return;
+    pubDrawer.classList.toggle("open", open);
+    pubToggle.setAttribute("aria-expanded", open ? "true" : "false");
+  }
+
+  if (pubToggle && pubDrawer) {
+    pubToggle.addEventListener("click", function () {
+      setPubDrawer(!pubDrawer.classList.contains("open"));
+    });
+  }
+
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape") {
+      if (sidebar && sidebar.classList.contains("mobile-open")) {
+        closeMobileSidebar();
+        if (mobileMenuToggle) mobileMenuToggle.focus();
+      }
+      if (pubDrawer && pubDrawer.classList.contains("open")) {
+        setPubDrawer(false);
+        if (pubToggle) pubToggle.focus();
+      }
+    }
+  });
+
   let resizeTimer;
   window.addEventListener("resize", function () {
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(function () {
-      if (window.innerWidth >= 1024) {
-        closeMenu();
+      if (window.innerWidth >= 992) {
+        closeMobileSidebar();
+        setPubDrawer(false);
       }
-    }, 250);
-  });
-
-  // Close menu when clicking on menu links (mobile only)
-  const menuLinks = sidebar.querySelectorAll(".submenu a");
-  menuLinks.forEach((link) => {
-    link.addEventListener("click", function () {
-      if (window.innerWidth < 1024) {
-        closeMenu();
-      }
-    });
-  });
-
-  // Handle escape key to close menu
-  document.addEventListener("keydown", function (e) {
-    if (e.key === "Escape" && sidebar.classList.contains("active")) {
-      closeMenu();
-    }
-  });
-
-  // Trap focus inside menu when open (accessibility)
-  sidebar.addEventListener("keydown", function (e) {
-    if (e.key === "Tab") {
-      const focusableElements = sidebar.querySelectorAll(
-        'button, a, input, select, textarea, [tabindex]:not([tabindex="-1"])'
-      );
-
-      const firstElement = focusableElements[0];
-      const lastElement = focusableElements[focusableElements.length - 1];
-
-      if (e.shiftKey && document.activeElement === firstElement) {
-        lastElement.focus();
-        e.preventDefault();
-      } else if (!e.shiftKey && document.activeElement === lastElement) {
-        firstElement.focus();
-        e.preventDefault();
-      }
-    }
+    }, 150);
   });
 })();

@@ -10,7 +10,6 @@
  * 0 2 * * * /usr/bin/php /var/www/simrs/scripts/backup.php
  */
 
-// Load autoloader and .env
 if (file_exists(__DIR__ . '/../vendor/autoload.php')) {
     require_once __DIR__ . '/../vendor/autoload.php';
 }
@@ -19,31 +18,37 @@ if (class_exists('Dotenv\Dotenv') && file_exists(__DIR__ . '/../.env')) {
     $dotenv->safeLoad();
 }
 
-// Load configuration
+require_once __DIR__ . '/../app/helpers/functions.php';
+
 $config = require __DIR__ . '/../config/db.php';
 
-// Parse DSN to get database info
 preg_match('/dbname=([^;]+)/', $config['dsn'], $dbMatch);
 preg_match('/host=([^;]+)/', $config['dsn'], $hostMatch);
+preg_match('/port=([^;]+)/', $config['dsn'], $portMatch);
+preg_match('/unix_socket=([^;]+)/', $config['dsn'], $socketMatch);
 
 $dbName = $dbMatch[1] ?? 'simrs';
 $dbHost = $hostMatch[1] ?? 'localhost';
+$dbPort = $portMatch[1] ?? null;
+$dbSocket = $socketMatch[1] ?? null;
 $dbUser = $config['user'];
 $dbPass = $config['pass'];
 
-// Backup configuration
 $backupDir = __DIR__ . '/../storage/backups';
-$retentionDays = 30; // Keep backups for 30 days
+$logDir = __DIR__ . '/../storage/logs';
+$retentionDays = 30;
 
-// Create backup directory if not exists
 if (!is_dir($backupDir)) {
-    mkdir($backupDir, 0755, true);
+    mkdir($backupDir, 0750, true);
+}
+if (!is_dir($logDir)) {
+    mkdir($logDir, 0750, true);
 }
 
-// Generate backup filename
 $timestamp = date('Y-m-d_H-i-s');
 $backupFile = $backupDir . '/backup_' . $dbName . '_' . $timestamp . '.sql';
 $backupFileGz = $backupFile . '.gz';
+$errLogTemp = $logDir . '/mysqldump_stderr.log';
 
 echo "===========================================\n";
 echo "SIMRS Database Backup\n";
@@ -53,34 +58,45 @@ echo "Host: $dbHost\n";
 echo "Time: " . date('Y-m-d H:i:s') . "\n";
 echo "===========================================\n\n";
 
-// Start backup
 echo "Starting backup...\n";
 
-// Build mysqldump command
+if ($dbPass !== '') {
+    putenv('MYSQL_PWD=' . $dbPass);
+}
+
+$extraFlags = '';
+if (!empty($dbPort)) {
+    $extraFlags .= ' --port=' . escapeshellarg($dbPort);
+}
+if (!empty($dbSocket)) {
+    $extraFlags .= ' --socket=' . escapeshellarg($dbSocket);
+}
+
 $command = sprintf(
-    'mysqldump --host=%s --user=%s --password=%s %s > %s 2>&1',
+    'mysqldump --host=%s --user=%s%s --single-transaction --routines --triggers %s > %s 2> %s',
     escapeshellarg($dbHost),
     escapeshellarg($dbUser),
-    escapeshellarg($dbPass),
+    $extraFlags,
     escapeshellarg($dbName),
-    escapeshellarg($backupFile)
+    escapeshellarg($backupFile),
+    escapeshellarg($errLogTemp)
 );
 
-// Execute backup
 exec($command, $output, $returnVar);
+putenv('MYSQL_PWD');
 
 if ($returnVar !== 0) {
+    $errDetails = file_exists($errLogTemp) ? trim((string) file_get_contents($errLogTemp)) : implode("\n", $output);
     echo "ERROR: Backup failed!\n";
-    echo "Output: " . implode("\n", $output) . "\n";
+    echo "Output: " . $errDetails . "\n";
 
-    // Log error
-    $logFile = __DIR__ . '/../storage/logs/backup_errors.log';
+    $logFile = $logDir . '/backup_errors.log';
     $errorMsg = sprintf(
         "[%s] Backup failed for database %s. Return code: %d. Output: %s\n",
         date('Y-m-d H:i:s'),
         $dbName,
         $returnVar,
-        implode(' ', $output)
+        $errDetails
     );
     file_put_contents($logFile, $errorMsg, FILE_APPEND);
 
@@ -89,56 +105,69 @@ if ($returnVar !== 0) {
 
 echo "Backup created: $backupFile\n";
 
-// Get file size
-$fileSize = filesize($backupFile);
+$fileSize = (int) filesize($backupFile);
 $fileSizeMB = round($fileSize / 1024 / 1024, 2);
 echo "File size: $fileSizeMB MB\n";
 
-// Compress backup
 echo "Compressing backup...\n";
 
-$gzCommand = sprintf('gzip -f %s', escapeshellarg($backupFile));
-exec($gzCommand, $gzOutput, $gzReturnVar);
+$compressedOk = false;
+if (function_exists('gzopen')) {
+    $in = fopen($backupFile, 'rb');
+    $gz = gzopen($backupFileGz, 'wb9');
+    if ($in && $gz) {
+        while (!feof($in)) {
+            gzwrite($gz, fread($in, 524288));
+        }
+        fclose($in);
+        gzclose($gz);
+        @unlink($backupFile);
+        $compressedOk = file_exists($backupFileGz);
+    }
+}
 
-if ($gzReturnVar === 0 && file_exists($backupFileGz)) {
-    $compressedSize = filesize($backupFileGz);
+if ($compressedOk) {
+    $compressedSize = (int) filesize($backupFileGz);
     $compressedSizeMB = round($compressedSize / 1024 / 1024, 2);
-    $compressionRatio = round((1 - $compressedSize / $fileSize) * 100, 1);
+    $compressionRatio = $fileSize > 0 ? round((1 - $compressedSize / $fileSize) * 100, 1) : 0.0;
 
     echo "Backup compressed: $backupFileGz\n";
     echo "Compressed size: $compressedSizeMB MB\n";
     echo "Compression ratio: $compressionRatio%\n";
-    $fileToEncrypt = $backupFileGz;
+    $finalBackupPath = $backupFileGz;
 } else {
-    echo "Warning: Compression failed, keeping uncompressed backup\n";
-    $fileToEncrypt = $backupFile;
+    echo "Warning: Compression unavailable, keeping uncompressed backup\n";
+    $finalBackupPath = $backupFile;
 }
 
-// Encrypt the backup file
-if (file_exists($fileToEncrypt)) {
+if (file_exists($finalBackupPath)) {
     echo "Encrypting backup...\n";
-    $rawContent = file_get_contents($fileToEncrypt);
+    $rawContent = file_get_contents($finalBackupPath);
     $key = env('DB_BACKUP_KEY');
     if (empty($key)) {
-        die("Error: DB_BACKUP_KEY belum diatur di file .env. Enkripsi backup dibatalkan.\n");
+        fwrite(STDERR, "Error: DB_BACKUP_KEY belum diatur di file .env. Enkripsi backup dibatalkan.\n");
+        exit(1);
     }
-    $iv = openssl_random_pseudo_bytes(openssl_cipher_iv_length('aes-256-cbc'));
-    $encrypted = openssl_encrypt($rawContent, 'aes-256-cbc', $key, 0, $iv);
+    $iv = random_bytes(openssl_cipher_iv_length('aes-256-cbc'));
+    $encrypted = openssl_encrypt($rawContent, 'aes-256-cbc', hash('sha256', $key, true), 0, $iv);
+    if ($encrypted === false) {
+        fwrite(STDERR, "Error: Gagal mengenkripsi file backup.\n");
+        exit(1);
+    }
     $fileContent = base64_encode($iv) . '::' . $encrypted;
-    file_put_contents($fileToEncrypt, $fileContent);
+    file_put_contents($finalBackupPath, $fileContent);
     echo "Backup encrypted successfully.\n";
 }
 
-// Clean old backups
 echo "\nCleaning old backups (retention: $retentionDays days)...\n";
 
-$files = glob($backupDir . '/backup_*.sql*');
+$files = glob($backupDir . '/backup_*.sql*') ?: [];
 $deletedCount = 0;
 $currentTime = time();
 
 foreach ($files as $file) {
     $fileAge = $currentTime - filemtime($file);
-    $fileAgeDays = $fileAge / 86400; // Convert to days
+    $fileAgeDays = $fileAge / 86400;
 
     if ($fileAgeDays > $retentionDays) {
         if (unlink($file)) {
@@ -154,19 +183,19 @@ if ($deletedCount === 0) {
     echo "Deleted $deletedCount old backup(s)\n";
 }
 
-// Log success
-$logFile = __DIR__ . '/../storage/logs/backup_success.log';
+$finalSize = file_exists($finalBackupPath) ? (int) filesize($finalBackupPath) : 0;
+$finalSizeMB = round($finalSize / 1024 / 1024, 2);
+$logFile = $logDir . '/backup_success.log';
 $successMsg = sprintf(
     "[%s] Backup successful. File: %s, Size: %s MB\n",
     date('Y-m-d H:i:s'),
-    basename($backupFileGz),
-    $compressedSizeMB ?? $fileSizeMB
+    basename($finalBackupPath),
+    $finalSizeMB
 );
 file_put_contents($logFile, $successMsg, FILE_APPEND);
 
-// Save backup record to database (if needed)
 try {
-    $pdo = new PDO($config['dsn'], $config['user'], $config['pass']);
+    $pdo = new PDO($config['dsn'], $config['user'], $config['pass'], $config['options']);
     $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 
     $stmt = $pdo->prepare("
@@ -182,15 +211,13 @@ try {
     ");
 
     $backupNumber = 'BKP-' . date('Ymd-His');
-    $fileName = basename($backupFileGz);
-    $filePath = $backupFileGz;
-    $fileSize = file_exists($backupFileGz) ? filesize($backupFileGz) : filesize($backupFile);
+    $fileName = basename($finalBackupPath);
 
     $stmt->execute([
         $backupNumber,
         $fileName,
-        $filePath,
-        $fileSize,
+        $finalBackupPath,
+        $finalSize,
         date('Y-m-d H:i:s')
     ]);
 

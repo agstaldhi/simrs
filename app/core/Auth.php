@@ -8,17 +8,8 @@
 
 class Auth
 {
-
-    /**
-     * Attempt login
-     * 
-     * @param string $username Username or email
-     * @param string $password Password
-     * @return array Result with success status and message
-     */
     public static function attempt($username, $password)
     {
-        // Check rate limiting
         if (!self::checkRateLimit($username)) {
             self::logLoginAttempt($username, 'blocked', 'Too many failed attempts');
             return [
@@ -27,7 +18,6 @@ class Auth
             ];
         }
 
-        // Find user by username or email
         $query = "SELECT * FROM users WHERE (username = ? OR email = ?) AND is_active = 1 LIMIT 1";
         $user = Database::fetchOne($query, [$username, $username]);
 
@@ -39,7 +29,6 @@ class Auth
             ];
         }
 
-        // Verify password
         if (!password_verify($password, $user['password'])) {
             self::logLoginAttempt($username, 'failed', 'Wrong password');
             return [
@@ -48,11 +37,13 @@ class Auth
             ];
         }
 
-        // Get user roles and permissions
+        if (password_needs_rehash($user['password'], PASSWORD_DEFAULT)) {
+            Database::update('users', ['password' => self::hashPassword($password)], ['id' => $user['id']]);
+        }
+
         $roles = self::getUserRoles($user['id']);
         $permissions = self::getUserPermissions($user['id']);
 
-        // Set session
         Session::setUser([
             'id' => $user['id'],
             'username' => $user['username'],
@@ -62,17 +53,15 @@ class Auth
             'permissions' => $permissions
         ]);
 
-        // Update last login
         Database::update('users', [
             'last_login_at' => date('Y-m-d H:i:s'),
             'last_login_ip' => $_SERVER['REMOTE_ADDR'] ?? null
         ], ['id' => $user['id']]);
 
-        // Log successful login
         self::logLoginAttempt($username, 'success', null);
-
-        // Log audit
         self::logAudit($user['id'], 'login', 'auth', 'users', $user['id'], 'Login berhasil');
+
+        unset($user['password'], $user['password_reset_token']);
 
         return [
             'success' => true,
@@ -81,9 +70,6 @@ class Auth
         ];
     }
 
-    /**
-     * Logout user
-     */
     public static function logout()
     {
         $userId = Session::getUserId();
@@ -95,21 +81,11 @@ class Auth
         Session::logout();
     }
 
-    /**
-     * Check if user is logged in
-     * 
-     * @return bool
-     */
     public static function check()
     {
         return Session::isLoggedIn();
     }
 
-    /**
-     * Get current user
-     * 
-     * @return array|null
-     */
     public static function user()
     {
         if (!self::check()) {
@@ -118,44 +94,21 @@ class Auth
         return Session::getUser();
     }
 
-    /**
-     * Get user ID
-     * 
-     * @return int|null
-     */
     public static function id()
     {
         return Session::getUserId();
     }
 
-    /**
-     * Check if user has permission
-     * 
-     * @param string $permission Permission name
-     * @return bool
-     */
     public static function can($permission)
     {
         return Session::hasPermission($permission);
     }
 
-    /**
-     * Check if user has role
-     * 
-     * @param string $role Role name
-     * @return bool
-     */
     public static function hasRole($role)
     {
         return Session::hasRole($role);
     }
 
-    /**
-     * Get user roles
-     * 
-     * @param int $userId User ID
-     * @return array
-     */
     protected static function getUserRoles($userId)
     {
         $query = "SELECT r.name 
@@ -168,12 +121,6 @@ class Auth
         return array_column($results, 'name');
     }
 
-    /**
-     * Get user permissions
-     * 
-     * @param int $userId User ID
-     * @return array
-     */
     protected static function getUserPermissions($userId)
     {
         $query = "SELECT DISTINCT p.name
@@ -187,37 +134,44 @@ class Auth
         return array_column($results, 'name');
     }
 
-    /**
-     * Check rate limiting for login attempts
-     * 
-     * @param string $username Username
-     * @return bool True if allowed, false if blocked
-     */
     protected static function checkRateLimit($username)
     {
         $ip = $_SERVER['REMOTE_ADDR'] ?? 'unknown';
-        $maxAttempts = LOGIN_MAX_ATTEMPTS ?? 5;
-        $lockoutDuration = LOGIN_LOCKOUT_MINUTES ?? 15;
+        $maxAttempts = defined('LOGIN_MAX_ATTEMPTS') ? (int) LOGIN_MAX_ATTEMPTS : 5;
+        $lockoutDuration = defined('LOGIN_LOCKOUT_MINUTES') ? (int) LOGIN_LOCKOUT_MINUTES : 15;
+        $windowStart = date('Y-m-d H:i:s', time() - ($lockoutDuration * 60));
 
-        // Count failed attempts in last X minutes
-        $query = "SELECT COUNT(*) as count 
-                  FROM login_attempts 
-                  WHERE (username = ? OR ip_address = ?)
-                  AND attempt_result = 'failed'
-                  AND attempted_at >= DATE_SUB(NOW(), INTERVAL ? MINUTE)";
+        // Reset failed-attempt window after the latest successful login for this username+IP
+        $lastSuccess = Database::fetchOne(
+            "SELECT MAX(attempted_at) AS last_ok
+             FROM login_attempts
+             WHERE username = ? AND ip_address = ? AND attempt_result = 'success' AND attempted_at >= ?",
+            [$username, $ip, $windowStart]
+        );
+        $effectiveStart = !empty($lastSuccess['last_ok']) ? max($windowStart, $lastSuccess['last_ok']) : $windowStart;
 
-        $result = Database::fetchOne($query, [$username, $ip, $lockoutDuration]);
+        $pairResult = Database::fetchOne(
+            "SELECT COUNT(*) AS count
+             FROM login_attempts
+             WHERE username = ? AND ip_address = ? AND attempt_result = 'failed' AND attempted_at >= ?",
+            [$username, $ip, $effectiveStart]
+        );
 
-        return $result['count'] < $maxAttempts;
+        if (((int) ($pairResult['count'] ?? 0)) >= $maxAttempts) {
+            return false;
+        }
+
+        // High IP-only cap to block distributed spraying without locking out an entire hospital NAT on 5 typos
+        $ipResult = Database::fetchOne(
+            "SELECT COUNT(*) AS count
+             FROM login_attempts
+             WHERE ip_address = ? AND attempt_result = 'failed' AND attempted_at >= ?",
+            [$ip, $windowStart]
+        );
+
+        return ((int) ($ipResult['count'] ?? 0)) < ($maxAttempts * 5);
     }
 
-    /**
-     * Log login attempt
-     * 
-     * @param string $username Username
-     * @param string $result Result (success, failed, blocked)
-     * @param string|null $reason Failure reason
-     */
     protected static function logLoginAttempt($username, $result, $reason = null)
     {
         try {
@@ -234,16 +188,6 @@ class Auth
         }
     }
 
-    /**
-     * Log audit trail
-     * 
-     * @param int $userId User ID
-     * @param string $action Action
-     * @param string $module Module
-     * @param string|null $table Table name
-     * @param int|null $recordId Record ID
-     * @param string|null $description Description
-     */
     protected static function logAudit($userId, $action, $module, $table = null, $recordId = null, $description = null)
     {
         try {
@@ -265,35 +209,16 @@ class Auth
         }
     }
 
-    /**
-     * Hash password
-     * 
-     * @param string $password Plain password
-     * @return string Hashed password
-     */
     public static function hashPassword($password)
     {
         return password_hash($password, PASSWORD_DEFAULT);
     }
 
-    /**
-     * Verify password
-     * 
-     * @param string $password Plain password
-     * @param string $hash Hashed password
-     * @return bool
-     */
     public static function verifyPassword($password, $hash)
     {
         return password_verify($password, $hash);
     }
 
-    /**
-     * Generate password reset token
-     * 
-     * @param string $email User email
-     * @return string|false Token or false on failure
-     */
     public static function generatePasswordResetToken($email)
     {
         $user = Database::fetchOne("SELECT id FROM users WHERE email = ? AND is_active = 1", [$email]);
@@ -303,40 +228,36 @@ class Auth
         }
 
         $token = bin2hex(random_bytes(32));
+        $tokenHash = hash('sha256', $token);
         $expires = date('Y-m-d H:i:s', strtotime('+1 hour'));
 
         Database::update('users', [
-            'password_reset_token' => $token,
+            'password_reset_token' => $tokenHash,
             'password_reset_expires' => $expires
         ], ['id' => $user['id']]);
 
         return $token;
     }
 
-    /**
-     * Verify password reset token
-     * 
-     * @param string $token Reset token
-     * @return array|false User data or false
-     */
     public static function verifyPasswordResetToken($token)
     {
-        $query = "SELECT * FROM users 
-                  WHERE password_reset_token = ? 
-                  AND password_reset_expires > NOW()
+        $token = (string) $token;
+        if ($token === '') {
+            return false;
+        }
+
+        $tokenHash = hash('sha256', $token);
+        $now = date('Y-m-d H:i:s');
+        $query = "SELECT id, username, email, full_name, is_active
+                  FROM users
+                  WHERE password_reset_token = ?
+                  AND password_reset_expires > ?
                   AND is_active = 1
                   LIMIT 1";
 
-        return Database::fetchOne($query, [$token]);
+        return Database::fetchOne($query, [$tokenHash, $now]);
     }
 
-    /**
-     * Reset password
-     * 
-     * @param string $token Reset token
-     * @param string $newPassword New password
-     * @return bool
-     */
     public static function resetPassword($token, $newPassword)
     {
         $user = self::verifyPasswordResetToken($token);
@@ -347,13 +268,18 @@ class Auth
 
         $hashedPassword = self::hashPassword($newPassword);
 
-        Database::update('users', [
+        $affected = Database::update('users', [
             'password' => $hashedPassword,
             'password_reset_token' => null,
             'password_reset_expires' => null,
             'updated_at' => date('Y-m-d H:i:s')
-        ], ['id' => $user['id']]);
+        ], ['id' => $user['id'], 'password_reset_token' => hash('sha256', (string) $token)]);
 
-        return true;
+        if ($affected > 0) {
+            self::logAudit($user['id'], 'password_reset', 'auth', 'users', $user['id'], 'Reset password berhasil');
+            return true;
+        }
+
+        return false;
     }
 }

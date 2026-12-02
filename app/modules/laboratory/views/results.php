@@ -38,7 +38,7 @@ $items = $data['items'] ?? [];
                     </div>
                     <div class="mb-3">
                         <span class="text-muted font-md d-block">Jenis Kelamin / Umur</span>
-                        <span class="font-md font-bold"><?= $order['gender'] === 'male' ? 'Laki-laki' : 'Perempuan' ?> / <?= calculateAge($order['birth_date']) ?> Tahun</span>
+                        <span class="font-md font-bold"><?= $order['gender'] === 'male' ? 'Laki-laki' : 'Perempuan' ?> / <?= calculateAge($order['birth_date'] ?? null) ?> Tahun</span>
                     </div>
                     <div class="mb-3">
                         <span class="text-muted font-md d-block">Dokter Pengirim</span>
@@ -46,7 +46,7 @@ $items = $data['items'] ?? [];
                     </div>
                     <div class="mb-3">
                         <span class="text-muted font-md d-block">Tanggal Order</span>
-                        <span class="font-md"><?= date('d-m-Y H:i', strtotime($order['order_date'])) ?></span>
+                        <span class="font-md"><?= e(formatDatetime($order['order_date'] ?? null, 'd-m-Y H:i')) ?></span>
                     </div>
                     <?php if (!empty($order['clinical_info'])): ?>
                         <div class="alert alert-warning mt-2 mb-0 font-sm py-2">

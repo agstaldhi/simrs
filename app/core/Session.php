@@ -1,91 +1,51 @@
 <?php
 
 /**
- * Session Class
- * 
- * Handles secure session management
+ * Session management helper with cookie hardening and periodic ID rotation.
  */
-
 class Session
 {
-
-    /**
-     * Initialize session with security settings
-     */
     public static function init()
     {
         if (session_status() === PHP_SESSION_NONE) {
-            // Session configuration for security
             ini_set('session.cookie_httponly', 1);
             ini_set('session.use_only_cookies', 1);
             ini_set('session.cookie_samesite', 'Strict');
 
-            // Use secure cookies in production
-            if (APP_ENV === 'production') {
+            if (defined('APP_ENV') && APP_ENV === 'production') {
                 ini_set('session.cookie_secure', 1);
             }
 
-            // Session name
-            session_name(SESSION_NAME ?? 'SIMRS_SESSION');
-
-            // Session lifetime
-            ini_set('session.gc_maxlifetime', SESSION_LIFETIME ?? 7200);
-
-            // Start session
+            session_name(defined('SESSION_NAME') ? SESSION_NAME : 'SIMRS_SESSION');
+            ini_set('session.gc_maxlifetime', defined('SESSION_LIFETIME') ? SESSION_LIFETIME : 7200);
             session_start();
 
-            // Regenerate session ID periodically to prevent fixation
+            // Rotate session ID every 30 minutes to mitigate session fixation
             if (!isset($_SESSION['created'])) {
                 $_SESSION['created'] = time();
-            } else if (time() - $_SESSION['created'] > 1800) {
-                // Regenerate every 30 minutes
+            } elseif (time() - $_SESSION['created'] > 1800) {
                 self::regenerate();
             }
 
-            // Check session timeout
             self::checkTimeout();
         }
     }
 
-    /**
-     * Set session value
-     * 
-     * @param string $key Session key
-     * @param mixed $value Session value
-     */
     public static function set($key, $value)
     {
         $_SESSION[$key] = $value;
     }
 
-    /**
-     * Get session value
-     * 
-     * @param string $key Session key
-     * @param mixed $default Default value if not exists
-     * @return mixed
-     */
     public static function get($key, $default = null)
     {
         return $_SESSION[$key] ?? $default;
     }
 
-    /**
-     * Check if session key exists
-     * 
-     * @param string $key Session key
-     * @return bool
-     */
     public static function has($key)
     {
         return isset($_SESSION[$key]);
     }
 
-    /**
-     * Remove session key
-     * 
-     * @param string $key Session key
-     */
     public static function remove($key)
     {
         if (isset($_SESSION[$key])) {
@@ -93,61 +53,55 @@ class Session
         }
     }
 
-    /**
-     * Clear all session data
-     */
     public static function clear()
     {
         $_SESSION = [];
     }
 
-    /**
-     * Destroy session
-     */
     public static function destroy()
     {
         self::clear();
 
-        // Delete session cookie
         if (ini_get('session.use_cookies')) {
             $params = session_get_cookie_params();
             setcookie(
                 session_name(),
                 '',
-                time() - 42000,
-                $params['path'],
-                $params['domain'],
-                $params['secure'],
-                $params['httponly']
+                [
+                    'expires' => time() - 42000,
+                    'path' => $params['path'],
+                    'domain' => $params['domain'],
+                    'secure' => $params['secure'],
+                    'httponly' => $params['httponly'],
+                    'samesite' => $params['samesite'] ?: 'Strict',
+                ]
             );
         }
 
         session_destroy();
     }
 
-    /**
-     * Regenerate session ID
-     * 
-     * @param bool $deleteOld Delete old session
-     */
     public static function regenerate($deleteOld = true)
     {
         session_regenerate_id($deleteOld);
         $_SESSION['created'] = time();
     }
 
-    /**
-     * Check session timeout
-     */
     protected static function checkTimeout()
     {
-        $timeout = SESSION_LIFETIME ?? 7200;
+        $timeout = defined('SESSION_LIFETIME') ? (int) SESSION_LIFETIME : 7200;
 
-        if (isset($_SESSION['last_activity'])) {
+        if (self::isLoggedIn() && isset($_SESSION['last_activity'])) {
             $elapsed = time() - $_SESSION['last_activity'];
 
             if ($elapsed > $timeout) {
                 self::destroy();
+                if (function_exists('isAjax') && isAjax()) {
+                    http_response_code(401);
+                    header('Content-Type: application/json; charset=utf-8');
+                    echo json_encode(['success' => false, 'message' => 'Sesi Anda telah berakhir. Silakan login kembali.']);
+                    exit;
+                }
                 header('Location: ' . BASE_URL . '/auth/login?timeout=1');
                 exit;
             }
@@ -156,12 +110,6 @@ class Session
         $_SESSION['last_activity'] = time();
     }
 
-    /**
-     * Set flash message
-     * 
-     * @param string $type Message type (success, error, warning, info)
-     * @param string $message Message text
-     */
     public static function setFlash($type, $message)
     {
         $_SESSION['flash'] = [
@@ -170,11 +118,6 @@ class Session
         ];
     }
 
-    /**
-     * Get and clear flash message
-     * 
-     * @return array|null
-     */
     public static function getFlash()
     {
         if (isset($_SESSION['flash'])) {
@@ -185,41 +128,21 @@ class Session
         return null;
     }
 
-    /**
-     * Check if user is logged in
-     * 
-     * @return bool
-     */
     public static function isLoggedIn()
     {
         return self::has('user_id') && !empty(self::get('user_id'));
     }
 
-    /**
-     * Get current user ID
-     * 
-     * @return int|null
-     */
     public static function getUserId()
     {
         return self::get('user_id');
     }
 
-    /**
-     * Get current username
-     * 
-     * @return string|null
-     */
     public static function getUsername()
     {
         return self::get('username');
     }
 
-    /**
-     * Get user data
-     * 
-     * @return array
-     */
     public static function getUser()
     {
         return [
@@ -232,14 +155,12 @@ class Session
         ];
     }
 
-    /**
-     * Set user data after login
-     * 
-     * @param array $user User data
-     */
     public static function setUser($user)
     {
         self::regenerate(true);
+        if (class_exists('CSRF')) {
+            CSRF::regenerate();
+        }
 
         self::set('user_id', $user['id']);
         self::set('username', $user['username']);
@@ -251,53 +172,28 @@ class Session
         self::set('ip_address', $_SERVER['REMOTE_ADDR'] ?? null);
     }
 
-    /**
-     * Logout user
-     */
     public static function logout()
     {
         self::destroy();
     }
 
-    /**
-     * Check if user has permission
-     * 
-     * @param string $permission Permission name
-     * @return bool
-     */
     public static function hasPermission($permission)
     {
         $permissions = self::get('permissions', []);
         return in_array($permission, $permissions);
     }
 
-    /**
-     * Check if user has role
-     * 
-     * @param string $role Role name
-     * @return bool
-     */
     public static function hasRole($role)
     {
         $roles = self::get('roles', []);
         return in_array($role, $roles);
     }
 
-    /**
-     * Get session ID
-     * 
-     * @return string
-     */
     public static function getId()
     {
         return session_id();
     }
 
-    /**
-     * Get all session data
-     * 
-     * @return array
-     */
     public static function all()
     {
         return $_SESSION;

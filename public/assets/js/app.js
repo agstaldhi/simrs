@@ -6,9 +6,6 @@
 (function () {
   "use strict";
 
-  /**
-   * CSRF Token Handler
-   */
   const CSRF = {
     token: document.querySelector('meta[name="csrf-token"]')?.content || "",
 
@@ -21,30 +18,29 @@
     },
   };
 
-  /**
-   * Alert Handler
-   */
   const Alert = {
     show(message, type = "info", duration = 5000) {
       const alertDiv = document.createElement("div");
       alertDiv.className = `alert alert-${type} alert-dismissible fade show`;
       alertDiv.setAttribute("role", "alert");
-      alertDiv.innerHTML = `
-                ${message}
-                <button type="button" class="close" onclick="this.parentElement.remove()">
-                    <span>&times;</span>
-                </button>
-            `;
+      const msgSpan = document.createElement("span");
+      msgSpan.textContent = message;
+      const closeBtn = document.createElement("button");
+      closeBtn.type = "button";
+      closeBtn.className = "alert-close close";
+      closeBtn.setAttribute("aria-label", "Tutup pesan");
+      closeBtn.innerHTML = "&times;";
+      closeBtn.addEventListener("click", () => alertDiv.remove());
+      alertDiv.appendChild(msgSpan);
+      alertDiv.appendChild(closeBtn);
 
-      // Insert at top of main content
-      const mainContent = document.querySelector(".main-content");
-      if (mainContent) {
-        mainContent.insertBefore(alertDiv, mainContent.firstChild);
+      const pageContent = document.querySelector(".page-content") || document.querySelector(".main-content");
+      if (pageContent) {
+        pageContent.insertBefore(alertDiv, pageContent.firstChild);
       } else {
         document.body.insertBefore(alertDiv, document.body.firstChild);
       }
 
-      // Auto dismiss
       if (duration > 0) {
         setTimeout(() => {
           alertDiv.remove();
@@ -69,9 +65,6 @@
     },
   };
 
-  /**
-   * AJAX Helper
-   */
   const Ajax = {
     request(url, options = {}) {
       const defaults = {
@@ -85,7 +78,6 @@
 
       const config = { ...defaults, ...options };
 
-      // Add CSRF token for non-GET requests
       if (config.method !== "GET") {
         config.headers["X-CSRF-Token"] = CSRF.getToken();
       }
@@ -123,9 +115,6 @@
     },
   };
 
-  /**
-   * Form Validation Helper
-   */
   const FormValidator = {
     validate(form) {
       const inputs = form.querySelectorAll(
@@ -167,9 +156,6 @@
     },
   };
 
-  /**
-   * Confirmation Dialog
-   */
   function confirm(message, callback) {
     if (window.confirm(message)) {
       if (typeof callback === "function") {
@@ -180,9 +166,6 @@
     return false;
   }
 
-  /**
-   * Loading Overlay
-   */
   const Loading = {
     show() {
       let overlay = document.getElementById("loadingOverlay");
@@ -216,10 +199,7 @@
     },
   };
 
-  /**
-   * Auto-dismiss alerts
-   * Script berada di akhir body, DOM sudah siap — tidak perlu DOMContentLoaded
-   */
+  /* Script berada di akhir body, DOM sudah siap, tidak perlu DOMContentLoaded */
   (function initAlerts() {
     const alerts = document.querySelectorAll(".alert:not(.alert-permanent)");
     alerts.forEach((alert) => {
@@ -231,50 +211,77 @@
     });
   })();
 
-  // ============================================
-  // Sidebar Submenu Handler
-  // Hanya arrow (▼) yang toggle submenu.
-  // Klik pada teks/icon menu navigasi secara native via href.
-  // ============================================
+  /* Hanya arrow yang toggle submenu; klik pada teks/icon tetap navigasi native via href */
   (function initSidebarSubmenu() {
-    var menuItems = document.querySelectorAll(".menu-item.has-submenu");
+    var menuItems = document.querySelectorAll(".nav-item.has-submenu, .menu-item.has-submenu");
     if (!menuItems.length) return;
 
-    menuItems.forEach(function(item) {
-      // Auto-open jika section ini aktif
+    menuItems.forEach(function (item) {
       if (item.classList.contains("active")) {
         item.classList.add("open");
       }
 
-      // Hanya pasang listener ke tombol arrow ▼
       var arrow = item.querySelector(".menu-arrow");
       if (!arrow) return;
 
-      arrow.addEventListener("click", function(e) {
+      arrow.addEventListener("click", function (e) {
         e.preventDefault();
-        e.stopPropagation(); // Jangan bubble ke menu-link
+        e.stopPropagation();
 
         var isOpen = item.classList.contains("open");
-
-        // Tutup semua submenu lain
-        menuItems.forEach(function(other) {
+        menuItems.forEach(function (other) {
           if (other !== item) other.classList.remove("open");
         });
 
-        // Toggle submenu ini
         item.classList.toggle("open", !isOpen);
+        arrow.setAttribute("aria-expanded", !isOpen ? "true" : "false");
       });
     });
   })();
 
+  /* User account dropdown */
+  (function initUserDropdown() {
+    var btn = document.getElementById("userMenuBtn");
+    var menu = document.getElementById("userDropdown");
+    if (!btn || !menu) return;
 
+    function setOpen(open) {
+      menu.classList.toggle("open", open);
+      btn.setAttribute("aria-expanded", open ? "true" : "false");
+    }
 
+    btn.addEventListener("click", function (e) {
+      e.stopPropagation();
+      setOpen(!menu.classList.contains("open"));
+    });
 
+    document.addEventListener("click", function (e) {
+      if (!menu.contains(e.target) && !btn.contains(e.target)) {
+        setOpen(false);
+      }
+    });
 
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape" && menu.classList.contains("open")) {
+        setOpen(false);
+        btn.focus();
+      }
+    });
+  })();
 
-  /**
-   * Confirm delete actions
-   */
+  /* Global header patient search */
+  (function initHeaderSearch() {
+    var form = document.getElementById("headerPatientSearch");
+    if (!form) return;
+    var input = form.querySelector("input[name='search']");
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "/" && input && document.activeElement.tagName !== "INPUT" && document.activeElement.tagName !== "TEXTAREA") {
+        e.preventDefault();
+        input.focus();
+      }
+    });
+  })();
+
   document.addEventListener("click", function (e) {
     if (
       e.target.classList.contains("btn-delete") ||
@@ -294,9 +301,6 @@
     }
   });
 
-  /**
-   * Format currency input
-   */
   document.querySelectorAll("input[data-currency]").forEach((input) => {
     input.addEventListener("input", function (e) {
       let value = e.target.value.replace(/[^\d]/g, "");
@@ -304,9 +308,6 @@
     });
   });
 
-  /**
-   * Format rupiah
-   */
   function formatRupiah(number) {
     return new Intl.NumberFormat("id-ID", {
       style: "currency",
@@ -315,9 +316,6 @@
     }).format(number);
   }
 
-  /**
-   * Date picker initialization (if library exists)
-   */
   if (typeof flatpickr !== "undefined") {
     flatpickr('input[type="date"]', {
       dateFormat: "d-m-Y",
@@ -325,9 +323,6 @@
     });
   }
 
-  /**
-   * Character counter for textarea
-   */
   document.querySelectorAll("textarea[maxlength]").forEach((textarea) => {
     const maxLength = textarea.getAttribute("maxlength");
     const counter = document.createElement("small");
@@ -340,9 +335,6 @@
     });
   });
 
-  /**
-   * Back button handler
-   */
   const backButtons = document.querySelectorAll(".btn-back");
   backButtons.forEach((btn) => {
     btn.addEventListener("click", function (e) {
@@ -351,9 +343,6 @@
     });
   });
 
-  /**
-   * Print handler
-   */
   const printButtons = document.querySelectorAll(".btn-print");
   printButtons.forEach((btn) => {
     btn.addEventListener("click", function (e) {
@@ -362,7 +351,6 @@
     });
   });
 
-  // Export to global scope
   window.SIMRS = {
     CSRF,
     Alert,

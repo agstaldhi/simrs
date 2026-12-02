@@ -9,13 +9,16 @@ return [
     'app_name' => 'SIMRS - Sistem Informasi Manajemen Rumah Sakit',
 
     // Application URL
-    'app_url' => getenv('APP_URL') ?: 'http://' . ($_SERVER['HTTP_HOST'] ?? 'localhost'),
+    'app_url' => rtrim($_ENV['APP_URL'] ?? $_SERVER['APP_URL'] ?? (getenv('APP_URL') ?: 'http://' . ($_SERVER['HTTP_HOST'] ?? 'localhost')), '/'),
 
     // Environment: development, testing, production
-    'environment' => getenv('APP_ENV') ?: 'development',
+    'environment' => $_ENV['APP_ENV'] ?? $_SERVER['APP_ENV'] ?? (getenv('APP_ENV') ?: 'production'),
 
     // Debug mode
-    'debug' => getenv('APP_DEBUG') !== 'false' ? true : false,
+    'debug' => filter_var(
+        $_ENV['APP_DEBUG'] ?? $_SERVER['APP_DEBUG'] ?? (getenv('APP_DEBUG') ?: 'false'),
+        FILTER_VALIDATE_BOOLEAN
+    ),
 
     // Timezone
     'timezone' => 'Asia/Jakarta',

@@ -12,9 +12,6 @@ class BillingController extends Controller
         $this->requireAuth();
     }
 
-    /**
-     * Display patient invoices list
-     */
     public function invoices()
     {
         $this->requirePermission('billing.view_invoices');
@@ -24,6 +21,13 @@ class BillingController extends Controller
 
         $query = "SELECT * FROM v_invoices_summary WHERE 1=1";
         $params = [];
+
+        if ($this->isPatientOnlyUser()) {
+            $patientIds = $this->getLinkedPatientIds();
+            $placeholders = implode(',', array_fill(0, count($patientIds), '?'));
+            $query .= " AND patient_id IN ({$placeholders})";
+            $params = array_merge($params, $patientIds);
+        }
 
         if (!empty($status)) {
             $query .= " AND payment_status = ?";
@@ -53,9 +57,6 @@ class BillingController extends Controller
         $this->view('billing/views/invoices', $data);
     }
 
-    /**
-     * Display interface for paying an invoice
-     */
     public function payments()
     {
         $this->requirePermission('billing.process_payment');
@@ -82,13 +83,11 @@ class BillingController extends Controller
             $this->redirect('billing/invoices');
         }
 
-        // Get invoice items
         $items = Database::fetchAll(
             "SELECT * FROM invoice_items WHERE invoice_id = ? ORDER BY id ASC",
             [$invoiceId]
         );
 
-        // Get past payments
         $payments = Database::fetchAll(
             "SELECT py.*, u.full_name AS cashier_name 
              FROM payments py
@@ -97,19 +96,21 @@ class BillingController extends Controller
             [$invoiceId]
         );
 
+        $tariffs = Database::fetchAll(
+            "SELECT id, code, name, category, tariff_general FROM service_tariffs WHERE is_active = 1 ORDER BY category ASC, name ASC"
+        );
+
         $data = [
             'title' => 'Transaksi Pembayaran Kasir - SIMRS',
             'invoice' => $invoice,
             'items' => $items,
-            'payments' => $payments
+            'payments' => $payments,
+            'tariffs' => $tariffs
         ];
 
         $this->view('billing/views/payments', $data);
     }
 
-    /**
-     * Save payment transaction
-     */
     public function storePayment()
     {
         $this->requirePermission('billing.process_payment');
@@ -129,26 +130,25 @@ class BillingController extends Controller
         $cardNumber = $this->post('card_number', null);
         $reference = $this->post('transaction_reference', null);
 
-        $invoice = Database::fetchOne("SELECT * FROM invoices WHERE id = ?", [$invoiceId]);
-        if (!$invoice) {
-            $this->setFlash('error', 'Tagihan tidak ditemukan.');
-            $this->redirect('billing/invoices');
-        }
-
         if ($amount <= 0) {
             $this->setFlash('error', 'Jumlah pembayaran harus lebih besar dari Rp 0.');
-            $this->redirect('billing/payments?invoice_id=' . $invoiceId);
-        }
-
-        if ($amount > $invoice['outstanding_amount']) {
-            $this->setFlash('error', 'Jumlah pembayaran melebihi sisa tagihan (' . formatRupiah($invoice['outstanding_amount']) . ').');
             $this->redirect('billing/payments?invoice_id=' . $invoiceId);
         }
 
         try {
             Database::beginTransaction();
 
-            // 1. Insert Payment record
+            $invoice = Database::fetchOne("SELECT * FROM invoices WHERE id = ? FOR UPDATE", [$invoiceId]);
+            if (!$invoice) {
+                throw new Exception('Tagihan tidak ditemukan.');
+            }
+            if (in_array($invoice['payment_status'] ?? '', ['cancelled', 'refunded'], true)) {
+                throw new Exception('Pembayaran ditolak karena tagihan sudah dibatalkan atau di-refund.');
+            }
+            if ($amount > (float) $invoice['outstanding_amount']) {
+                throw new Exception('Jumlah pembayaran melebihi sisa tagihan (' . formatRupiah($invoice['outstanding_amount']) . ').');
+            }
+
             $paymentNum = generateDocumentNumber('PAY', 'payments', 'payment_number');
             $paymentId = Database::insert('payments', [
                 'payment_number' => $paymentNum,
@@ -167,9 +167,8 @@ class BillingController extends Controller
                 'created_at' => date('Y-m-d H:i:s')
             ]);
 
-            // 2. Update Invoice totals
-            $newPaid = $invoice['paid_amount'] + $amount;
-            $newOutstanding = $invoice['total_amount'] - $newPaid;
+            $newPaid = (float) $invoice['paid_amount'] + $amount;
+            $newOutstanding = (float) $invoice['total_amount'] - $newPaid;
             
             $status = 'partial';
             if (round($newOutstanding, 2) <= 0) {
@@ -192,19 +191,21 @@ class BillingController extends Controller
             $this->redirect('billing/payments?invoice_id=' . $invoiceId);
 
         } catch (Exception $e) {
-            Database::rollback();
+            if (Database::getConnection()->inTransaction()) {
+                Database::rollback();
+            }
             error_log("Error store payment: " . $e->getMessage());
-            $this->setFlash('error', 'Gagal memproses pembayaran. Error: ' . $e->getMessage());
+            $this->setFlash('error', $e->getMessage());
             $this->redirect('billing/payments?invoice_id=' . $invoiceId);
         }
     }
 
-    /**
-     * Display outstanding (unpaid/partial) invoices
-     */
     public function outstanding()
     {
         $this->requirePermission('billing.view_invoices');
+        if ($this->isPatientOnlyUser()) {
+            $this->denyForbidden();
+        }
 
         $search = $this->get('search', '');
 
@@ -233,9 +234,6 @@ class BillingController extends Controller
         $this->view('billing/views/outstanding', $data);
     }
 
-    /**
-     * Generate PDF Receipt for a Payment
-     */
     public function receiptPdf($id)
     {
         $this->requirePermission('billing.process_payment');
@@ -256,12 +254,13 @@ class BillingController extends Controller
             $this->redirect('billing/invoices');
         }
 
+        $hospital = BillingService::getHospitalHeader();
         $html = '
         <div style="font-family: monospace; color: #333; width: 100%; max-width: 400px; margin: 0 auto; padding: 10px; font-size: 12px; line-height: 1.4;">
             <div style="text-align: center; border-bottom: 1px dashed #333; padding-bottom: 10px; margin-bottom: 10px;">
-                <h2 style="margin: 0; font-size: 16px; font-weight: bold;">RUMAH SAKIT SEHAT</h2>
-                <p style="margin: 2px 0; font-size: 10px;">Jl. Kesehatan No. 123, Jakarta</p>
-                <p style="margin: 2px 0; font-size: 10px;">Telp: (021) 555-1234</p>
+                <h2 style="margin: 0; font-size: 16px; font-weight: bold;">' . e($hospital['name']) . '</h2>
+                <p style="margin: 2px 0; font-size: 10px;">' . e($hospital['address']) . '</p>
+                <p style="margin: 2px 0; font-size: 10px;">Telp: ' . e($hospital['phone']) . '</p>
             </div>
             
             <div style="text-align: center; margin-bottom: 15px;">
@@ -273,7 +272,7 @@ class BillingController extends Controller
                 <tr>
                     <td style="width: 35%; padding: 2px 0;">Tanggal</td>
                     <td style="width: 5%;">:</td>
-                    <td>' . date('d-m-Y H:i', strtotime($payment['payment_date'])) . '</td>
+                    <td>' . e(formatDatetime($payment['payment_date'] ?? null)) . '</td>
                 </tr>
                 <tr>
                     <td style="padding: 2px 0;">No. Rekam Medis</td>
@@ -293,13 +292,13 @@ class BillingController extends Controller
                 <tr>
                     <td style="padding: 2px 0;">Metode Bayar</td>
                     <td>:</td>
-                    <td>' . strtoupper(e($payment['payment_method'])) . '</td>
+                    <td>' . strtoupper(e($payment['payment_method'] ?? '-')) . '</td>
                 </tr>
             </table>
             
             <div style="border-top: 1px dashed #333; border-bottom: 1px dashed #333; padding: 10px 0; margin-bottom: 15px; text-align: center;">
                 <span style="font-size: 11px;">NOMINAL PEMBAYARAN</span><br>
-                <strong style="font-size: 20px; color: #111;">Rp ' . number_format($payment['amount'], 0, ',', '.') . '</strong>
+                <strong style="font-size: 20px; color: #111;">' . formatRupiah($payment['amount'] ?? 0) . '</strong>
             </div>
             
             <table style="width: 100%; font-size: 10px;">
@@ -320,6 +319,12 @@ class BillingController extends Controller
             </div>
         </div>';
 
+        if (php_sapi_name() !== 'cli') {
+            while (ob_get_level() > 0) {
+                ob_end_clean();
+            }
+        }
+
         $mpdf = new \Mpdf\Mpdf([
             'mode' => 'utf-8',
             'format' => [80, 150],
@@ -333,9 +338,6 @@ class BillingController extends Controller
         exit;
     }
 
-    /**
-     * Generate PDF Invoice detailing services, meds, totals
-     */
     public function invoicePdf($id)
     {
         $this->requirePermission('billing.view_invoices');
@@ -358,31 +360,38 @@ class BillingController extends Controller
             $this->redirect('billing/invoices');
         }
 
+        $this->assertCanAccessPatient($invoice['patient_id']);
+
         $items = Database::fetchAll(
             "SELECT * FROM invoice_items WHERE invoice_id = ? ORDER BY id ASC",
             [$id]
         );
 
-        $birthDate = new DateTime($invoice['birth_date']);
-        $today = new DateTime($invoice['invoice_date']);
-        $age = $birthDate->diff($today)->y;
+        $age = 0;
+        if (!empty($invoice['birth_date'])) {
+            $birthDate = new DateTime($invoice['birth_date']);
+            $referenceDate = !empty($invoice['invoice_date']) ? new DateTime($invoice['invoice_date']) : new DateTime();
+            $age = $birthDate->diff($referenceDate)->y;
+        }
 
-        $statusColor = $invoice['payment_status'] === 'paid' ? '#2b8a3e' : ($invoice['payment_status'] === 'partial' ? '#ff9100' : '#dc3545');
-        $statusText = strtoupper($invoice['payment_status']);
+        $paymentStatus = $invoice['payment_status'] ?? 'unpaid';
+        $statusColor = $paymentStatus === 'paid' ? '#2b8a3e' : ($paymentStatus === 'partial' ? '#ff9100' : '#dc3545');
+        $statusText = strtoupper($paymentStatus);
 
+        $hospital = BillingService::getHospitalHeader();
         $html = '
         <div style="font-family: Arial, sans-serif; color: #333; font-size: 12px; line-height: 1.4;">
             <table style="width: 100%; border-bottom: 2px solid #333; padding-bottom: 10px; margin-bottom: 20px;">
                 <tr>
                     <td style="width: 60%;">
-                        <h1 style="margin: 0; font-size: 20px; color: #0b132b;">RUMAH SAKIT SEHAT</h1>
-                        <p style="margin: 3px 0; font-size: 11px; color: #666;">Jl. Kesehatan No. 123, Jakarta</p>
-                        <p style="margin: 3px 0; font-size: 11px; color: #666;">Telp: (021) 555-1234 | Email: info@rssehat.co.id</p>
+                        <h1 style="margin: 0; font-size: 20px; color: #0b132b;">' . e($hospital['name']) . '</h1>
+                        <p style="margin: 3px 0; font-size: 11px; color: #666;">' . e($hospital['address']) . '</p>
+                        <p style="margin: 3px 0; font-size: 11px; color: #666;">Telp: ' . e($hospital['phone']) . ' | Email: ' . e($hospital['email']) . '</p>
                     </td>
                     <td style="text-align: right; vertical-align: top;">
                         <h2 style="margin: 0; font-size: 18px; color: #2196f3;">INVOICE TAGIHAN</h2>
                         <span style="font-size: 11px; color: #555;">No: ' . e($invoice['invoice_number']) . '</span><br>
-                        <span style="font-size: 11px; color: #555;">Tanggal: ' . date('d-m-Y H:i', strtotime($invoice['invoice_date'])) . '</span>
+                        <span style="font-size: 11px; color: #555;">Tanggal: ' . e(formatDatetime($invoice['invoice_date'] ?? null)) . '</span>
                     </td>
                 </tr>
             </table>
@@ -421,22 +430,22 @@ class BillingController extends Controller
 
         $no = 1;
         foreach ($items as $item) {
-            $typeLabel = str_replace('_', ' ', $item['item_type']);
-            $typeLabel = ucwords($typeLabel);
-            if ($item['item_type'] === 'medicine') $typeLabel = 'Apotek / Obat';
-            if ($item['item_type'] === 'consultation') $typeLabel = 'Konsultasi';
-            if ($item['item_type'] === 'registration') $typeLabel = 'Pendaftaran';
-            if ($item['item_type'] === 'laboratory') $typeLabel = 'Laboratorium';
-            if ($item['item_type'] === 'treatment') $typeLabel = 'Tindakan';
+            $rawType = (string) ($item['item_type'] ?? '');
+            $typeLabel = ucwords(str_replace('_', ' ', $rawType));
+            if ($rawType === 'medicine') $typeLabel = 'Apotek / Obat';
+            if ($rawType === 'consultation') $typeLabel = 'Konsultasi';
+            if ($rawType === 'registration') $typeLabel = 'Pendaftaran';
+            if ($rawType === 'laboratory') $typeLabel = 'Laboratorium';
+            if ($rawType === 'treatment') $typeLabel = 'Tindakan';
 
             $html .= '
                     <tr>
                         <td style="padding: 8px; border: 1px solid #ddd;">' . $no++ . '</td>
                         <td style="padding: 8px; border: 1px solid #ddd;">' . e($typeLabel) . '</td>
-                        <td style="padding: 8px; border: 1px solid #ddd;">' . e($item['item_description']) . '</td>
-                        <td style="padding: 8px; border: 1px solid #ddd; text-align: right;">' . number_format($item['price'], 0, ',', '.') . '</td>
-                        <td style="padding: 8px; border: 1px solid #ddd; text-align: center;">' . number_format($item['quantity']) . '</td>
-                        <td style="padding: 8px; border: 1px solid #ddd; text-align: right; font-weight: bold;">' . number_format($item['total'], 0, ',', '.') . '</td>
+                        <td style="padding: 8px; border: 1px solid #ddd;">' . e($item['item_name'] ?? $item['item_description'] ?? '-') . '</td>
+                        <td style="padding: 8px; border: 1px solid #ddd; text-align: right;">' . number_format((float) ($item['unit_price'] ?? $item['price'] ?? 0), 0, ',', '.') . '</td>
+                        <td style="padding: 8px; border: 1px solid #ddd; text-align: center;">' . number_format((float) ($item['quantity'] ?? 0)) . '</td>
+                        <td style="padding: 8px; border: 1px solid #ddd; text-align: right; font-weight: bold;">' . number_format((float) ($item['total'] ?? 0), 0, ',', '.') . '</td>
                     </tr>';
         }
 
@@ -455,15 +464,15 @@ class BillingController extends Controller
                         <table style="width: 100%; font-size: 12px;">
                             <tr>
                                 <td style="text-align: right; padding: 5px 10px; color: #666;">Total Tagihan</td>
-                                <td style="text-align: right; padding: 5px 10px; width: 130px; font-weight: bold; border-bottom: 1px solid #ddd;">Rp ' . number_format($invoice['total_amount'], 0, ',', '.') . '</td>
+                                <td style="text-align: right; padding: 5px 10px; width: 130px; font-weight: bold; border-bottom: 1px solid #ddd;">' . formatRupiah($invoice['total_amount'] ?? 0) . '</td>
                             </tr>
                             <tr>
                                 <td style="text-align: right; padding: 5px 10px; color: #2b8a3e;">Jumlah Terbayar</td>
-                                <td style="text-align: right; padding: 5px 10px; font-weight: bold; color: #2b8a3e; border-bottom: 1px solid #ddd;">Rp ' . number_format($invoice['paid_amount'], 0, ',', '.') . '</td>
+                                <td style="text-align: right; padding: 5px 10px; font-weight: bold; color: #2b8a3e; border-bottom: 1px solid #ddd;">' . formatRupiah($invoice['paid_amount'] ?? 0) . '</td>
                             </tr>
                             <tr style="background-color: #fdf2f2;">
                                 <td style="text-align: right; padding: 7px 10px; font-weight: bold; color: #dc3545;">Sisa Pembayaran</td>
-                                <td style="text-align: right; padding: 7px 10px; font-weight: bold; color: #dc3545; border-bottom: 2px double #dc3545;">Rp ' . number_format($invoice['outstanding_amount'], 0, ',', '.') . '</td>
+                                <td style="text-align: right; padding: 7px 10px; font-weight: bold; color: #dc3545; border-bottom: 2px double #dc3545;">' . formatRupiah($invoice['outstanding_amount'] ?? 0) . '</td>
                             </tr>
                         </table>
                     </td>
@@ -485,6 +494,12 @@ class BillingController extends Controller
             </table>
         </div>';
 
+        if (php_sapi_name() !== 'cli') {
+            while (ob_get_level() > 0) {
+                ob_end_clean();
+            }
+        }
+
         $mpdf = new \Mpdf\Mpdf([
             'mode' => 'utf-8',
             'format' => 'A4',
@@ -496,5 +511,220 @@ class BillingController extends Controller
         $mpdf->WriteHTML($html);
         $mpdf->Output('Invoice_' . e($invoice['invoice_number']) . '.pdf', \Mpdf\Output\Destination::DOWNLOAD);
         exit;
+    }
+
+    public function addInvoiceItem($invoiceId)
+    {
+        $this->requirePermission('billing.create_invoice');
+        if (!isPost()) {
+            $this->redirect('billing/payments?invoice_id=' . (int) $invoiceId);
+        }
+        $this->requireCsrf();
+
+        $invoiceId = (int) $invoiceId;
+        $tariffId = (int) $this->post('tariff_id', 0);
+        $qty = max(1, (int) $this->post('quantity', 1));
+        $tariffClass = (string) $this->post('tariff_class', 'tariff_general');
+        $allowedClasses = ['tariff_general', 'tariff_class_vip', 'tariff_class_1', 'tariff_class_2', 'tariff_class_3'];
+        if (!in_array($tariffClass, $allowedClasses, true)) {
+            $tariffClass = 'tariff_general';
+        }
+
+        $invoice = Database::fetchOne("SELECT id, visit_id FROM invoices WHERE id = ?", [$invoiceId]);
+        $tariff = Database::fetchOne("SELECT * FROM service_tariffs WHERE id = ? AND is_active = 1", [$tariffId]);
+        if (!$invoice || !$tariff) {
+            $this->setFlash('error', 'Tagihan atau tarif layanan tidak ditemukan.');
+            $this->redirect('billing/payments?invoice_id=' . $invoiceId);
+        }
+
+        $price = (float) ($tariff[$tariffClass] ?? 0);
+        if ($price <= 0) {
+            $price = (float) ($tariff['tariff_general'] ?? 0);
+        }
+
+        $typeMap = [
+            'consultation' => 'consultation',
+            'laboratory' => 'laboratory',
+            'radiology' => 'radiology',
+            'room' => 'room',
+            'procedure' => 'procedure',
+        ];
+        $itemType = $typeMap[$tariff['category'] ?? 'other'] ?? 'other';
+
+        try {
+            Database::beginTransaction();
+            BillingService::addItemAndRecalculate($invoice['visit_id'], [
+                'item_type' => $itemType,
+                'item_code' => $tariff['code'],
+                'item_name' => $tariff['name'],
+                'quantity' => $qty,
+                'unit_price' => $price,
+                'subtotal' => $price * $qty,
+                'total' => $price * $qty,
+            ], Auth::id());
+            Database::commit();
+            $this->logAudit('update', 'billing', 'invoice_items', $invoiceId, "Menambahkan item tarif {$tariff['name']} x{$qty}");
+            $this->setFlash('success', "Item '{$tariff['name']}' berhasil ditambahkan ke tagihan.");
+        } catch (Exception $e) {
+            if (Database::getConnection()->inTransaction()) {
+                Database::rollback();
+            }
+            $this->setFlash('error', 'Gagal menambahkan item tarif: ' . $e->getMessage());
+        }
+
+        $this->redirect('billing/payments?invoice_id=' . $invoiceId);
+    }
+
+    public function updateSplitBilling($invoiceId)
+    {
+        $this->requirePermission('billing.process_payment');
+        if (!isPost()) {
+            $this->redirect('billing/payments?invoice_id=' . (int) $invoiceId);
+        }
+        $this->requireCsrf();
+
+        $invoiceId = (int) $invoiceId;
+        $coverage = max(0, (float) $this->post('insurance_coverage', 0));
+
+        try {
+            Database::beginTransaction();
+            $invoice = Database::fetchOne("SELECT id, total_amount FROM invoices WHERE id = ? FOR UPDATE", [$invoiceId]);
+            if (!$invoice) {
+                throw new Exception('Tagihan tidak ditemukan.');
+            }
+            $total = (float) $invoice['total_amount'];
+            $coverage = min($total, $coverage);
+            $patientResp = max(0, $total - $coverage);
+
+            Database::update('invoices', [
+                'insurance_coverage' => $coverage,
+                'patient_responsibility' => $patientResp,
+            ], ['id' => $invoiceId]);
+            Database::commit();
+            $this->logAudit('update', 'billing', 'invoices', $invoiceId, "Set split billing tanggungan asuransi " . formatRupiah($coverage));
+            $this->setFlash('success', 'Rincian tanggungan asuransi/BPJS vs pasien berhasil diperbarui.');
+        } catch (Exception $e) {
+            if (Database::getConnection()->inTransaction()) {
+                Database::rollback();
+            }
+            $this->setFlash('error', 'Gagal memperbarui split billing: ' . $e->getMessage());
+        }
+
+        $this->redirect('billing/payments?invoice_id=' . $invoiceId);
+    }
+
+    public function refundPayment($paymentId)
+    {
+        $this->requirePermission('billing.void_payment');
+        if (!isPost()) {
+            $this->redirect('billing/invoices');
+        }
+        $this->requireCsrf();
+
+        $paymentId = (int) $paymentId;
+        $reason = trim((string) $this->post('reason', 'Pembatalan / Void transaksi kasir'));
+        $method = (string) $this->post('refund_method', 'cash');
+        if (!in_array($method, ['cash', 'bank_transfer', 'return_to_card'], true)) {
+            $method = 'cash';
+        }
+
+        try {
+            Database::beginTransaction();
+            $payment = Database::fetchOne("SELECT * FROM payments WHERE id = ? FOR UPDATE", [$paymentId]);
+            if (!$payment || $payment['payment_status'] !== 'approved') {
+                throw new Exception('Transaksi pembayaran tidak ditemukan atau sudah di-void/refund.');
+            }
+
+            $invoice = Database::fetchOne("SELECT * FROM invoices WHERE id = ? FOR UPDATE", [$payment['invoice_id']]);
+            if (!$invoice) {
+                throw new Exception('Invoice terkait tidak ditemukan.');
+            }
+
+            $refundNum = generateDocumentNumber('RFD', 'payment_refunds', 'refund_number');
+            $refundAmount = (float) $payment['amount'];
+
+            Database::insert('payment_refunds', [
+                'refund_number' => $refundNum,
+                'payment_id' => $paymentId,
+                'invoice_id' => $invoice['id'],
+                'patient_id' => $payment['patient_id'],
+                'refund_date' => date('Y-m-d H:i:s'),
+                'refund_amount' => $refundAmount,
+                'refund_method' => $method,
+                'reason' => $reason !== '' ? $reason : 'Void kasir',
+                'approved_by' => Auth::id(),
+                'approved_at' => date('Y-m-d H:i:s'),
+                'created_by' => Auth::id(),
+            ]);
+
+            Database::update('payments', ['payment_status' => 'cancelled'], ['id' => $paymentId]);
+            $newPaid = max(0, (float) $invoice['paid_amount'] - $refundAmount);
+            Database::update('invoices', ['paid_amount' => $newPaid], ['id' => $invoice['id']]);
+            BillingService::recalculateInvoice($invoice['id']);
+
+            Database::commit();
+            $this->logAudit('refund', 'billing', 'payment_refunds', $paymentId, "Void/Refund {$payment['payment_number']} ({$refundNum}) sebesar " . formatRupiah($refundAmount));
+            $this->setFlash('success', "Pembayaran {$payment['payment_number']} berhasil di-void/refund ({$refundNum}).");
+            $this->redirect('billing/payments?invoice_id=' . $invoice['id']);
+        } catch (Exception $e) {
+            if (Database::getConnection()->inTransaction()) {
+                Database::rollback();
+            }
+            $this->setFlash('error', 'Gagal memproses refund: ' . $e->getMessage());
+            $this->redirect('billing/invoices');
+        }
+    }
+
+    public function tariffs()
+    {
+        $this->requirePermission('billing.view_invoices');
+        if ($this->isPatientOnlyUser()) {
+            $this->denyForbidden();
+        }
+        $tariffs = Database::fetchAll("SELECT * FROM service_tariffs ORDER BY category ASC, name ASC");
+        $this->view('billing/views/tariffs', [
+            'title' => 'Master Tarif Layanan RS - SIMRS',
+            'tariffs' => $tariffs,
+        ]);
+    }
+
+    public function storeTariff()
+    {
+        $this->requirePermission('billing.create_invoice');
+        if (!isPost()) {
+            $this->redirect('billing/tariffs');
+        }
+        $this->requireCsrf();
+
+        $code = strtoupper(trim((string) $this->post('code', '')));
+        $name = trim((string) $this->post('name', ''));
+        $category = (string) $this->post('category', 'procedure');
+        $allowedCat = ['consultation', 'procedure', 'laboratory', 'radiology', 'room', 'emergency', 'operation', 'other'];
+        if ($code === '' || $name === '' || !in_array($category, $allowedCat, true)) {
+            $this->setFlash('error', 'Kode, nama layanan, dan kategori wajib valid.');
+            $this->redirect('billing/tariffs');
+        }
+
+        try {
+            Database::insert('service_tariffs', [
+                'code' => $code,
+                'name' => $name,
+                'category' => $category,
+                'tariff_class_vip' => (float) $this->post('tariff_class_vip', 0),
+                'tariff_class_1' => (float) $this->post('tariff_class_1', 0),
+                'tariff_class_2' => (float) $this->post('tariff_class_2', 0),
+                'tariff_class_3' => (float) $this->post('tariff_class_3', 0),
+                'tariff_general' => (float) $this->post('tariff_general', 0),
+                'unit' => trim((string) $this->post('unit', 'kali')) ?: 'kali',
+                'is_active' => 1,
+                'created_by' => Auth::id(),
+            ]);
+            $this->logAudit('create', 'billing', 'service_tariffs', null, "Menambahkan tarif layanan {$code} - {$name}");
+            $this->setFlash('success', 'Tarif layanan baru berhasil disimpan.');
+        } catch (Exception $e) {
+            $this->setFlash('error', 'Gagal menyimpan tarif (kode mungkin sudah dipakai).');
+        }
+
+        $this->redirect('billing/tariffs');
     }
 }

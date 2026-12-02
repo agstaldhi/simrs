@@ -52,10 +52,9 @@ Options -Indexes
 </FilesMatch>
 
 # PHP Security Settings
-<IfModule mod_php7.c>
+<IfModule mod_php.c>
     php_flag display_errors Off
     php_flag log_errors On
-    php_value error_log /var/www/simrs/storage/logs/php_errors.log
 </IfModule>
 
 # Compression
@@ -86,7 +85,7 @@ Options -Indexes
 </IfModule>
 
 # File Upload Limits (adjust as needed)
-<IfModule mod_php7.c>
+<IfModule mod_php.c>
     php_value upload_max_filesize 10M
     php_value post_max_size 12M
     php_value max_execution_time 300

@@ -12,9 +12,6 @@ class MedicalRecordController extends Controller
         $this->requireAuth();
     }
 
-    /**
-     * Display list of medical records
-     */
     public function index()
     {
         $this->requirePermission('medical_records.view');
@@ -32,6 +29,13 @@ class MedicalRecordController extends Controller
                   WHERE 1=1";
         
         $params = [];
+
+        if ($this->isPatientOnlyUser()) {
+            $patientIds = $this->getLinkedPatientIds();
+            $placeholders = implode(',', array_fill(0, count($patientIds), '?'));
+            $query .= " AND mr.patient_id IN ({$placeholders})";
+            $params = array_merge($params, $patientIds);
+        }
 
         if (!empty($search)) {
             $query .= " AND (p.full_name LIKE ? OR p.medical_record_number LIKE ?)";
@@ -60,9 +64,6 @@ class MedicalRecordController extends Controller
         $this->view('medical_record/views/index', $data);
     }
 
-    /**
-     * View detail of a single medical record
-     */
     public function detail($id)
     {
         $this->requirePermission('medical_records.view');
@@ -86,25 +87,23 @@ class MedicalRecordController extends Controller
             $this->redirect('medical-record');
         }
 
-        // Get vital signs
+        $this->assertCanAccessPatient($record['patient_id']);
+
         $vitalSigns = Database::fetchOne(
             "SELECT * FROM vital_signs WHERE medical_record_id = ? ORDER BY id DESC LIMIT 1",
             [$id]
         );
 
-        // Get diagnoses
         $diagnoses = Database::fetchAll(
             "SELECT * FROM diagnoses WHERE medical_record_id = ? ORDER BY diagnosis_type ASC",
             [$id]
         );
 
-        // Get allergies
         $allergies = Database::fetchAll(
             "SELECT * FROM allergies WHERE patient_id = ? AND is_active = 1",
             [$record['patient_id']]
         );
 
-        // Get prescriptions for this visit
         $prescriptions = [];
         if ($record['visit_id']) {
             $prescriptions = Database::fetchAll(
@@ -117,7 +116,7 @@ class MedicalRecordController extends Controller
 
             foreach ($prescriptions as $key => $prescription) {
                 $prescriptions[$key]['items'] = Database::fetchAll(
-                    "SELECT pi.*, m.name AS medicine_name, m.code AS medicine_code 
+                    "SELECT pi.*, m.name AS medicine_name, m.code AS medicine_code, m.unit 
                      FROM prescription_items pi 
                      JOIN medicines m ON pi.medicine_id = m.id 
                      WHERE pi.prescription_id = ?",
@@ -126,7 +125,6 @@ class MedicalRecordController extends Controller
             }
         }
 
-        // Get lab orders for this visit
         $labOrders = [];
         if ($record['visit_id']) {
             $labOrders = Database::fetchAll(
@@ -149,6 +147,13 @@ class MedicalRecordController extends Controller
             }
         }
 
+        $medicines = Database::fetchAll(
+            "SELECT id, code, name, generic_name, unit, selling_price FROM medicines WHERE is_active = 1 ORDER BY name ASC"
+        );
+        $labTemplates = Database::fetchAll(
+            "SELECT id, code, name, category, price FROM lab_templates WHERE is_active = 1 ORDER BY category ASC, name ASC"
+        );
+
         $data = [
             'title' => 'Detail Rekam Medis - SIMRS',
             'record' => $record,
@@ -156,29 +161,27 @@ class MedicalRecordController extends Controller
             'diagnoses' => $diagnoses,
             'allergies' => $allergies,
             'prescriptions' => $prescriptions,
-            'labOrders' => $labOrders
+            'labOrders' => $labOrders,
+            'medicines' => $medicines,
+            'labTemplates' => $labTemplates
         ];
 
         $this->view('medical_record/views/detail', $data);
     }
 
-    /**
-     * Show form to write a new medical record
-     */
     public function create()
     {
         $this->requirePermission('medical_records.create');
 
         $visitId = $this->get('visit_id', '');
 
-        // Fetch active/recent patient visits that don't have medical records yet
         $visitsQuery = "SELECT pv.*, p.medical_record_number, p.full_name AS patient_name, p.gender, p.birth_date,
                               u.full_name AS doctor_name, poly.name AS polyclinic_name
                        FROM patient_visits pv
                        JOIN patients p ON pv.patient_id = p.id
                        LEFT JOIN doctors d ON pv.doctor_id = d.id
                        LEFT JOIN users u ON d.user_id = u.id
-                       JOIN polyclinics poly ON pv.polyclinic_id = poly.id
+                       LEFT JOIN polyclinics poly ON pv.polyclinic_id = poly.id
                        LEFT JOIN medical_records mr ON pv.id = mr.visit_id
                        WHERE mr.id IS NULL AND pv.visit_status IN ('registered', 'waiting', 'ongoing')
                        ORDER BY pv.visit_date DESC";
@@ -195,7 +198,7 @@ class MedicalRecordController extends Controller
                  JOIN patients p ON pv.patient_id = p.id
                  LEFT JOIN doctors d ON pv.doctor_id = d.id
                  LEFT JOIN users u ON d.user_id = u.id
-                 JOIN polyclinics poly ON pv.polyclinic_id = poly.id
+                 LEFT JOIN polyclinics poly ON pv.polyclinic_id = poly.id
                  WHERE pv.id = ?",
                 [$visitId]
             );
@@ -205,7 +208,7 @@ class MedicalRecordController extends Controller
             }
         }
 
-        $icd10 = Database::fetchAll("SELECT DISTINCT icd10_code, diagnosis_name FROM diagnoses LIMIT 50"); // mock standard diagnoses
+        $icd10 = Database::fetchAll("SELECT code AS icd10_code, COALESCE(name_id, name_en) AS diagnosis_name FROM icds LIMIT 50");
 
         $data = [
             'title' => 'Input Pemeriksaan Rekam Medis (SOAP) - SIMRS',
@@ -218,9 +221,6 @@ class MedicalRecordController extends Controller
         $this->view('medical_record/views/create', $data);
     }
 
-    /**
-     * Store new medical record and vital signs
-     */
     public function store()
     {
         $this->requirePermission('medical_records.create');
@@ -244,7 +244,6 @@ class MedicalRecordController extends Controller
         $followUpPlan = $this->post('follow_up_plan');
         $followUpDate = $this->post('follow_up_date') ?: null;
 
-        // Vital Signs
         $systolic = $this->post('systolic');
         $diastolic = $this->post('diastolic');
         $heartRate = $this->post('heart_rate');
@@ -256,7 +255,6 @@ class MedicalRecordController extends Controller
         $painScale = $this->post('pain_scale');
         $vitalNotes = $this->post('vital_notes');
 
-        // Diagnoses
         $icdCode = $this->post('icd10_code');
         $diagName = $this->post('diagnosis_name');
 
@@ -269,7 +267,6 @@ class MedicalRecordController extends Controller
         try {
             Database::beginTransaction();
 
-            // 1. Insert Medical Record
             $mrId = Database::insert('medical_records', [
                 'patient_id' => $visit['patient_id'],
                 'visit_id' => $visitId,
@@ -289,11 +286,10 @@ class MedicalRecordController extends Controller
                 'created_at' => date('Y-m-d H:i:s')
             ]);
 
-            // 2. Insert Vital Signs
             $bmi = null;
-            if (!empty($weight) && !empty($height)) {
-                $heightMeters = $height / 100;
-                $bmi = round($weight / ($heightMeters * $heightMeters), 2);
+            if (is_numeric($weight) && is_numeric($height) && (float) $weight > 0 && (float) $height > 0) {
+                $heightMeters = (float) $height / 100;
+                $bmi = round((float) $weight / ($heightMeters * $heightMeters), 2);
             }
 
             Database::insert('vital_signs', [
@@ -315,7 +311,6 @@ class MedicalRecordController extends Controller
                 'measured_at' => date('Y-m-d H:i:s')
             ]);
 
-            // 3. Insert Primary Diagnosis
             if (!empty($diagName)) {
                 Database::insert('diagnoses', [
                     'medical_record_id' => $mrId,
@@ -327,10 +322,38 @@ class MedicalRecordController extends Controller
                 ]);
             }
 
-            // 4. Update Visit status to completed
-            Database::update('patient_visits', ['visit_status' => 'completed', 'discharge_date' => date('Y-m-d H:i:s')], ['id' => $visitId]);
+            if (($visit['visit_type'] ?? '') !== 'inpatient') {
+                Database::update('patient_visits', [
+                    'visit_status' => 'completed',
+                    'discharge_date' => date('Y-m-d H:i:s')
+                ], ['id' => $visitId]);
+            }
+
+            // Pastikan invoice kunjungan tersedia untuk penagihan konsultasi/tindakan
+            BillingService::getOrCreateVisitInvoice($visitId, Session::getUserId());
 
             Database::commit();
+
+            // Non-blocking SatuSehat FHIR R4 Encounter/Observation/Condition bridge when enabled
+            if (config('satusehat.enabled', false)) {
+                try {
+                    $patientRow = Database::fetchOne("SELECT satusehat_id FROM patients WHERE id = ?", [$visit['patient_id']]);
+                    if (!empty($patientRow['satusehat_id'])) {
+                        $ss = new SatuSehatService();
+                        $docRow = Database::fetchOne("SELECT d.id, u.full_name FROM doctors d LEFT JOIN users u ON d.user_id = u.id WHERE d.id = ?", [$visit['doctor_id']]);
+                        $polyRow = Database::fetchOne("SELECT name FROM polyclinics WHERE id = ?", [$visit['polyclinic_id']]);
+                        $enc = $ss->createEncounter($patientRow['satusehat_id'], (string) $visit['doctor_id'], (string) ($visit['polyclinic_id'] ?? '1'), $docRow['full_name'] ?? 'Dokter', $polyRow['name'] ?? 'Poliklinik');
+                        if (!empty($enc['id'])) {
+                            $ss->createObservation($enc['id'], $patientRow['satusehat_id'], $systolic ?: 120, $diastolic ?: 80, $temperature ?: 36.5, $heartRate ?: 80);
+                            if (!empty($diagName)) {
+                                $ss->createCondition($enc['id'], $patientRow['satusehat_id'], $icdCode ?: 'R50.9', $diagName);
+                            }
+                        }
+                    }
+                } catch (Throwable $ssEx) {
+                    error_log("SatuSehat clinical sync warning: " . $ssEx->getMessage());
+                }
+            }
 
             $this->logAudit('create', 'medical_record', 'medical_records', $mrId, "Mengisi rekam medis dan asesmen SOAP untuk visit {$visit['visit_number']}");
             $this->setFlash('success', 'Rekam medis SOAP berhasil disimpan.');
@@ -344,9 +367,6 @@ class MedicalRecordController extends Controller
         }
     }
 
-    /**
-     * Search ICD-10 codes for autocompletion
-     */
     public function icd10Autocomplete()
     {
         $this->requirePermission('medical_records.view');
@@ -372,6 +392,9 @@ class MedicalRecordController extends Controller
     public function verify($id)
     {
         $this->requirePermission('medical_records.edit');
+        if (!Auth::hasRole('admin') && !Auth::hasRole('doctor')) {
+            $this->denyForbidden('Hanya dokter atau administrator yang dapat memverifikasi dan mengunci rekam medis.');
+        }
         $this->requireCsrf();
 
         $id = (int)$id;
@@ -381,12 +404,13 @@ class MedicalRecordController extends Controller
             $this->redirect('medical-record');
         }
 
+        $this->assertCanAccessPatient($record['patient_id']);
+
         if ($record['record_status'] === 'verified') {
             $this->setFlash('warning', 'Rekam medis sudah terverifikasi sebelumnya.');
             $this->redirect('medical-record/detail/' . $id);
         }
 
-        // Get current user id
         $user = $this->getCurrentUser();
         $userId = $user['id'] ?? null;
 
@@ -404,5 +428,172 @@ class MedicalRecordController extends Controller
         }
 
         $this->redirect('medical-record/detail/' . $id);
+    }
+
+    /**
+     * Create a pharmacy prescription from a medical record with Drug-Allergy CDS check.
+     */
+    public function storePrescription($mrId)
+    {
+        $this->requirePermission('pharmacy.create_prescription');
+        if (!isPost()) {
+            $this->redirect('medical-record/detail/' . (int) $mrId);
+        }
+        $this->requireCsrf();
+
+        $mrId = (int) $mrId;
+        $record = Database::fetchOne("SELECT * FROM medical_records WHERE id = ?", [$mrId]);
+        if (!$record) {
+            $this->setFlash('error', 'Rekam medis tidak ditemukan.');
+            $this->redirect('medical-record');
+        }
+
+        $medicineId = (int) $this->post('medicine_id', 0);
+        $quantity = max(1, (int) $this->post('quantity', 1));
+        $dosage = trim((string) $this->post('dosage', '3x1'));
+        $frequency = trim((string) $this->post('frequency', 'Sesudah makan'));
+        $duration = trim((string) $this->post('duration', '5 hari'));
+        $overrideAllergy = (int) $this->post('confirm_allergy_override', 0) === 1;
+
+        $medicine = Database::fetchOne("SELECT * FROM medicines WHERE id = ? AND is_active = 1", [$medicineId]);
+        if (!$medicine) {
+            $this->setFlash('error', 'Obat yang dipilih tidak ditemukan.');
+            $this->redirect('medical-record/detail/' . $mrId);
+        }
+
+        // Clinical Decision Support (CDS): check patient drug allergies
+        if (!$overrideAllergy) {
+            $drugAllergies = Database::fetchAll(
+                "SELECT allergen, severity, reaction FROM allergies WHERE patient_id = ? AND is_active = 1 AND allergy_type = 'drug'",
+                [$record['patient_id']]
+            );
+            $medText = strtolower(($medicine['name'] ?? '') . ' ' . ($medicine['generic_name'] ?? '') . ' ' . ($medicine['category'] ?? ''));
+            foreach ($drugAllergies as $al) {
+                $needle = strtolower(trim((string) ($al['allergen'] ?? '')));
+                if ($needle !== '' && str_contains($medText, $needle)) {
+                    $this->setFlash('error', "PERINGATAN CDS ALERGI OBAT: Pasien memiliki alergi '{$al['allergen']}' ({$al['severity']}). Centang konfirmasi dokter jika tetap ingin meresepkan {$medicine['name']}.");
+                    $this->redirect('medical-record/detail/' . $mrId);
+                }
+            }
+        }
+
+        $visit = Database::fetchOne("SELECT visit_type FROM patient_visits WHERE id = ?", [$record['visit_id']]);
+        $presType = in_array($visit['visit_type'] ?? '', ['outpatient', 'inpatient', 'emergency'], true)
+            ? $visit['visit_type']
+            : 'outpatient';
+
+        try {
+            Database::beginTransaction();
+            $presNumber = generateDocumentNumber('RX', 'prescriptions', 'prescription_number');
+            $unitPrice = (float) ($medicine['selling_price'] ?? 0);
+            $lineTotal = $unitPrice * $quantity;
+
+            $presId = (int) Database::insert('prescriptions', [
+                'prescription_number' => $presNumber,
+                'patient_id' => $record['patient_id'],
+                'visit_id' => $record['visit_id'],
+                'doctor_id' => $record['doctor_id'],
+                'prescription_date' => date('Y-m-d H:i:s'),
+                'prescription_type' => $presType,
+                'status' => 'pending',
+                'total_amount' => $lineTotal,
+                'notes' => trim((string) $this->post('notes', '')),
+                'created_by' => Auth::id(),
+            ]);
+
+            Database::insert('prescription_items', [
+                'prescription_id' => $presId,
+                'medicine_id' => $medicineId,
+                'quantity' => $quantity,
+                'dosage' => $dosage,
+                'frequency' => $frequency,
+                'duration' => $duration,
+                'route' => 'oral',
+                'unit_price' => $unitPrice,
+                'total_price' => $lineTotal,
+                'status' => 'pending',
+            ]);
+
+            Database::commit();
+            $this->logAudit('create', 'pharmacy', 'prescriptions', $presId, "Membuat resep {$presNumber} dari RME #{$mrId}");
+            $this->setFlash('success', "Resep {$presNumber} berhasil dikirim ke Farmasi.");
+        } catch (Exception $e) {
+            if (Database::getConnection()->inTransaction()) {
+                Database::rollback();
+            }
+            $this->setFlash('error', 'Gagal membuat resep: ' . $e->getMessage());
+        }
+
+        $this->redirect('medical-record/detail/' . $mrId);
+    }
+
+    /**
+     * Create a laboratory order directly from a medical record.
+     */
+    public function storeLabOrder($mrId)
+    {
+        $this->requirePermission('lab.create_order');
+        if (!isPost()) {
+            $this->redirect('medical-record/detail/' . (int) $mrId);
+        }
+        $this->requireCsrf();
+
+        $mrId = (int) $mrId;
+        $record = Database::fetchOne("SELECT * FROM medical_records WHERE id = ?", [$mrId]);
+        if (!$record) {
+            $this->setFlash('error', 'Rekam medis tidak ditemukan.');
+            $this->redirect('medical-record');
+        }
+
+        $templateIds = $this->post('lab_template_ids', []);
+        if (!is_array($templateIds) || empty($templateIds)) {
+            $this->setFlash('error', 'Pilih minimal satu jenis pemeriksaan laboratorium.');
+            $this->redirect('medical-record/detail/' . $mrId);
+        }
+
+        $priority = (string) $this->post('priority', 'routine');
+        if (!in_array($priority, ['routine', 'urgent', 'stat'], true)) {
+            $priority = 'routine';
+        }
+        $clinicalInfo = trim((string) $this->post('clinical_info', ''));
+
+        try {
+            Database::beginTransaction();
+            $orderNumber = generateDocumentNumber('LAB', 'lab_orders', 'order_number');
+            $orderId = (int) Database::insert('lab_orders', [
+                'order_number' => $orderNumber,
+                'patient_id' => $record['patient_id'],
+                'visit_id' => $record['visit_id'],
+                'doctor_id' => $record['doctor_id'],
+                'order_date' => date('Y-m-d H:i:s'),
+                'priority' => $priority,
+                'order_status' => 'ordered',
+                'clinical_info' => $clinicalInfo !== '' ? $clinicalInfo : ($record['assessment'] ?? null),
+                'created_by' => Auth::id(),
+            ]);
+
+            foreach ($templateIds as $tplId) {
+                $tpl = Database::fetchOne("SELECT id, price FROM lab_templates WHERE id = ? AND is_active = 1", [(int) $tplId]);
+                if ($tpl) {
+                    Database::insert('lab_order_items', [
+                        'lab_order_id' => $orderId,
+                        'lab_template_id' => $tpl['id'],
+                        'status' => 'pending',
+                        'price' => (float) ($tpl['price'] ?? 0),
+                    ]);
+                }
+            }
+
+            Database::commit();
+            $this->logAudit('create', 'laboratory', 'lab_orders', $orderId, "Membuat order lab {$orderNumber} dari RME #{$mrId}");
+            $this->setFlash('success', "Order laboratorium {$orderNumber} berhasil dikirim.");
+        } catch (Exception $e) {
+            if (Database::getConnection()->inTransaction()) {
+                Database::rollback();
+            }
+            $this->setFlash('error', 'Gagal membuat order laboratorium: ' . $e->getMessage());
+        }
+
+        $this->redirect('medical-record/detail/' . $mrId);
     }
 }

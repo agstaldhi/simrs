@@ -106,7 +106,7 @@ $selectedPolyId = $data['polyclinic_id'] ?? '';
                                                 <div class="font-lg font-bold text-primary">
                                                     <?= e($q['polyclinic_code']) ?>-<?= str_pad($q['queue_number'], 3, '0', STR_PAD_LEFT) ?>
                                                 </div>
-                                                <small class="text-muted font-xs"><?= date('H:i', strtotime($q['registration_time'])) ?></small>
+                                                <small class="text-muted font-xs"><?= e(formatDatetime($q['registration_time'] ?? null, 'H:i')) ?></small>
                                             </td>
                                             <td class="p-3 font-md">
                                                 <strong class="text-dark"><?= e($q['patient_name']) ?></strong>

@@ -375,9 +375,9 @@
         <div class="announcement-badge">
             <i class="fa-solid fa-bullhorn"></i> Pengumuman
         </div>
-        <marquee scrollamount="5">
+        <div class="announcement-text" role="status" aria-live="polite" style="flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding: 0 12px;">
             Selamat datang di Rumah Sakit Sehat. Mohon untuk selalu menyiapkan kartu identitas, kartu asuransi/BPJS, serta lembar rujukan saat mendaftar di loket pelayanan. Terima kasih atas kepercayaan Anda.
-        </marquee>
+        </div>
     </footer>
 
     <script>
@@ -406,14 +406,15 @@
                 return;
             }
 
-            // Split ticket code & number. E.g. "A-003" -> Code: A, Number: 3
-            const parts = ticketNumber.split('-');
+            const rawTicket = String(ticketNumber ?? '');
+            const parts = rawTicket.includes('-') ? rawTicket.split('-') : ['', rawTicket];
             const letter = parts[0] || '';
-            const rawNum = parts[1] || '';
-            const num = parseInt(rawNum) || 0;
+            const rawNum = parts[1] || rawTicket;
+            const num = parseInt(rawNum, 10) || 0;
 
             // Voice announcement text
-            const text = `Nomor antrean, ${letter}, ${num}. Silakan menuju ke, ${polyclinicName}`;
+            const prefixText = letter ? `${letter}, ` : '';
+            const text = `Nomor antrean, ${prefixText}${num}. Silakan menuju ke, ${polyclinicName}`;
 
             const utterance = new SpeechSynthesisUtterance(text);
             utterance.lang = 'id-ID';

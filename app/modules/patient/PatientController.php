@@ -10,28 +10,20 @@ class PatientController extends Controller
 {
     protected $patientModel;
 
-    /**
-     * Constructor
-     */
     public function __construct()
     {
         $this->patientModel = $this->model('Patient');
     }
 
-    /**
-     * List all patients
-     */
     public function index()
     {
         $this->requireAuth();
         $this->requirePermission('patients.view');
 
-        // Get search query
         $search = $this->get('search', '');
         $page = $this->get('page', 1);
         $perPage = 20;
 
-        // Get patients with pagination
         if (!empty($search)) {
             $patients = $this->patientModel->search($search, $page, $perPage);
         } else {
@@ -47,9 +39,6 @@ class PatientController extends Controller
         $this->view('patient/views/index', $data);
     }
 
-    /**
-     * Show create patient form
-     */
     public function create()
     {
         $this->requireAuth();
@@ -62,9 +51,6 @@ class PatientController extends Controller
         $this->view('patient/views/create', $data);
     }
 
-    /**
-     * Store new patient
-     */
     public function store()
     {
         $this->requireAuth();
@@ -76,7 +62,6 @@ class PatientController extends Controller
 
         $this->requireCsrf();
 
-        // Get input
         $input = [
             'nik' => $this->post('nik'),
             'title' => $this->post('title'),
@@ -107,14 +92,27 @@ class PatientController extends Controller
             'insurance_number' => $this->post('insurance_number')
         ];
 
-        // Validation
         $errors = $this->validate($input, [
+            'title' => 'required|in:Tn.,Ny.,An.,Nn.',
             'full_name' => 'required|min:3',
             'birth_date' => 'required|date',
             'gender' => 'required|in:male,female',
+            'education' => 'in:tidak_sekolah,sd,smp,sma,diploma,sarjana,magister,doktor',
+            'insurance_type' => 'in:bpjs,asuransi_swasta,umum',
             'mobile' => 'required|phone',
-            'nik' => 'unique:patients,nik'
         ]);
+
+        if (!empty($input['email']) && !filter_var($input['email'], FILTER_VALIDATE_EMAIL)) {
+            $errors['email'] = 'Format email tidak valid';
+        }
+
+        if (!empty($input['nik'])) {
+            if (!Validator::validateNik($input['nik'])) {
+                $errors['nik'] = 'NIK harus terdiri dari 16 digit angka';
+            } elseif ($this->patientModel->exists(['nik' => $input['nik']])) {
+                $errors['nik'] = 'NIK sudah terdaftar';
+            }
+        }
 
         if (!empty($errors)) {
             flashOld($input);
@@ -122,12 +120,10 @@ class PatientController extends Controller
             $this->redirect('patient/create');
         }
 
-        // Generate medical record number
         $input['medical_record_number'] = generateMRN();
         $input['registration_date'] = date('Y-m-d H:i:s');
         $input['created_by'] = Auth::id();
 
-        // Save to database
         try {
             $patientId = $this->patientModel->create($input);
 
@@ -158,7 +154,6 @@ class PatientController extends Controller
                 }
             }
 
-            // Log audit
             $this->logAudit(
                 'create',
                 'patient',
@@ -178,11 +173,6 @@ class PatientController extends Controller
         }
     }
 
-    /**
-     * Show patient detail
-     * 
-     * @param int $id Patient ID
-     */
     public function detail($id)
     {
         $this->requireAuth();
@@ -195,7 +185,6 @@ class PatientController extends Controller
             $this->redirect('patient');
         }
 
-        // Get patient visits
         $visits = Database::fetchAll(
             "SELECT pv.*, d.employee_number, u.full_name as doctor_name, p.name as polyclinic_name
              FROM patient_visits pv
@@ -208,7 +197,6 @@ class PatientController extends Controller
             [$id]
         );
 
-        // Get allergies
         $allergies = Database::fetchAll(
             "SELECT * FROM allergies WHERE patient_id = ? AND is_active = 1",
             [$id]
@@ -225,11 +213,6 @@ class PatientController extends Controller
         $this->view('patient/views/detail', $data);
     }
 
-    /**
-     * Show edit patient form
-     * 
-     * @param int $id Patient ID
-     */
     public function edit($id)
     {
         $this->requireAuth();
@@ -250,11 +233,6 @@ class PatientController extends Controller
         $this->view('patient/views/edit', $data);
     }
 
-    /**
-     * Update patient
-     * 
-     * @param int $id Patient ID
-     */
     public function update($id)
     {
         $this->requireAuth();
@@ -273,7 +251,6 @@ class PatientController extends Controller
             $this->redirect('patient');
         }
 
-        // Get input (same as store)
         $input = [
             'nik' => $this->post('nik'),
             'title' => $this->post('title'),
@@ -304,18 +281,24 @@ class PatientController extends Controller
             'insurance_number' => $this->post('insurance_number')
         ];
 
-        // Validation (exclude current record for NIK uniqueness)
         $errors = $this->validate($input, [
+            'title' => 'required|in:Tn.,Ny.,An.,Nn.',
             'full_name' => 'required|min:3',
             'birth_date' => 'required|date',
             'gender' => 'required|in:male,female',
+            'education' => 'in:tidak_sekolah,sd,smp,sma,diploma,sarjana,magister,doktor',
+            'insurance_type' => 'in:bpjs,asuransi_swasta,umum',
             'mobile' => 'required|phone'
         ]);
 
-        // Check NIK uniqueness manually
-        if (!empty($input['nik']) && $input['nik'] !== $patient['nik']) {
-            $exists = $this->patientModel->exists(['nik' => $input['nik']]);
-            if ($exists) {
+        if (!empty($input['email']) && !filter_var($input['email'], FILTER_VALIDATE_EMAIL)) {
+            $errors['email'] = 'Format email tidak valid';
+        }
+
+        if (!empty($input['nik'])) {
+            if (!Validator::validateNik($input['nik'])) {
+                $errors['nik'] = 'NIK harus terdiri dari 16 digit angka';
+            } elseif ($input['nik'] !== ($patient['nik'] ?? '') && $this->patientModel->exists(['nik' => $input['nik']])) {
                 $errors['nik'] = 'NIK sudah digunakan';
             }
         }
@@ -328,11 +311,9 @@ class PatientController extends Controller
 
         $input['updated_by'] = Auth::id();
 
-        // Update database
         try {
             $this->patientModel->update($id, $input);
 
-            // Log audit
             $this->logAudit(
                 'update',
                 'patient',
@@ -352,11 +333,6 @@ class PatientController extends Controller
         }
     }
 
-    /**
-     * Delete patient (soft delete)
-     * 
-     * @param int $id Patient ID
-     */
     public function delete($id)
     {
         $this->requireAuth();
@@ -375,10 +351,8 @@ class PatientController extends Controller
         }
 
         try {
-            // Soft delete
             $this->patientModel->softDelete($id);
 
-            // Log audit
             $this->logAudit(
                 'delete',
                 'patient',
@@ -394,9 +368,6 @@ class PatientController extends Controller
         }
     }
 
-    /**
-     * Search patients (AJAX)
-     */
     public function search()
     {
         $this->requireAuth();
@@ -414,5 +385,64 @@ class PatientController extends Controller
             'success' => true,
             'data' => $results['data']
         ]);
+    }
+
+    public function storeAllergy($patientId)
+    {
+        $this->requireAuth();
+        if (!$this->hasPermission('patients.edit') && !$this->hasPermission('medical_records.create')) {
+            $this->denyForbidden();
+        }
+        if (!isPost()) {
+            $this->redirect('patient/detail/' . (int) $patientId);
+        }
+        $this->requireCsrf();
+
+        $patientId = (int) $patientId;
+        $allergen = trim((string) $this->post('allergen', ''));
+        $type = (string) $this->post('allergy_type', 'drug');
+        $severity = (string) $this->post('severity', 'mild');
+        $reaction = trim((string) $this->post('reaction', ''));
+
+        if ($allergen === '' || !in_array($type, ['drug', 'food', 'environmental', 'other'], true)) {
+            $this->setFlash('error', 'Nama zat alergen dan tipe alergi wajib valid.');
+            $this->redirect('patient/detail/' . $patientId);
+        }
+        if (!in_array($severity, ['mild', 'moderate', 'severe'], true)) {
+            $severity = 'mild';
+        }
+
+        Database::insert('allergies', [
+            'patient_id' => $patientId,
+            'allergen' => $allergen,
+            'allergy_type' => $type,
+            'severity' => $severity,
+            'reaction' => $reaction !== '' ? $reaction : null,
+            'noted_date' => date('Y-m-d'),
+            'is_active' => 1,
+            'created_by' => Auth::id(),
+        ]);
+
+        $this->logAudit('create', 'patient', 'allergies', $patientId, "Menambahkan alergi '{$allergen}' ({$type}/{$severity}) untuk pasien #{$patientId}");
+        $this->setFlash('success', 'Data alergi pasien berhasil ditambahkan.');
+        $this->redirect('patient/detail/' . $patientId);
+    }
+
+    public function deactivateAllergy($id)
+    {
+        $this->requireAuth();
+        if (!$this->hasPermission('patients.edit') && !$this->hasPermission('medical_records.create')) {
+            $this->denyForbidden();
+        }
+        if (!isPost()) {
+            $this->redirect('patient');
+        }
+        $this->requireCsrf();
+
+        $patientId = (int) $this->post('patient_id', 0);
+        Database::update('allergies', ['is_active' => 0], ['id' => (int) $id]);
+        $this->logAudit('update', 'patient', 'allergies', (int) $id, 'Menonaktifkan riwayat alergi pasien');
+        $this->setFlash('success', 'Data alergi dinonaktifkan.');
+        $this->redirect($patientId > 0 ? 'patient/detail/' . $patientId : 'patient');
     }
 }

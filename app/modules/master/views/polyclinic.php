@@ -56,7 +56,7 @@ $rooms = $data['rooms'] ?? [];
                                                     <button 
                                                         type="button" 
                                                         class="btn btn-sm btn-info btn-accessible-sm" 
-                                                        onclick="editPolyclinic(<?= htmlspecialchars(json_encode($poly)) ?>)"
+                                                        onclick="editPolyclinic(<?= e(json_encode($poly) ?: '{}') ?>)"
                                                         title="Ubah data poli">
                                                         Ubah
                                                     </button>

@@ -1,17 +1,9 @@
-<?php
-/**
- * Create Inpatient Admission Form View
- */
-?>
-
 <div class="inpatient-create-container mt-3" style="max-width: 800px; margin: 0 auto;">
-    
-    <!-- Page Header -->
     <div class="page-header mb-4">
-        <a href="<?= url('inpatient') ?>" style="text-decoration: none; font-weight: bold; color: #1c7ed6; font-size: 14px; display: inline-flex; align-items: center; gap: 4px; margin-bottom: 8px;">
-            ⬅️ Kembali ke Dashboard
+        <a href="<?= url('inpatient') ?>" style="text-decoration: none; font-weight: 600; color: var(--color-brand-primary-hover); font-size: 14px; display: inline-flex; align-items: center; gap: 4px; margin-bottom: 8px;">
+            &larr; Kembali ke Dashboard
         </a>
-        <h1 class="font-xl font-bold">🏥 Pendaftaran Admisi Rawat Inap</h1>
+        <h1 class="font-xl font-bold">Pendaftaran Admisi Rawat Inap</h1>
         <p class="text-muted font-md">Registrasikan pasien untuk mendapatkan perawatan rawat inap (*opname*) dan alokasi kamar/tempat tidur.</p>
     </div>
 
@@ -80,8 +72,8 @@
                     <a href="<?= url('inpatient') ?>" class="btn btn-light" style="text-decoration: none; padding: 12px 24px; border: 1px solid #ccc; font-weight: bold; background-color: #fff; border-radius: 4px;">
                         Batal
                     </a>
-                    <button type="submit" class="btn btn-primary" style="padding: 12px 24px; font-weight: bold; background-color: #007bff; color: #fff; border: none; border-radius: 4px; cursor: pointer;">
-                        💾 Simpan & Admisi Pasien
+                    <button type="submit" class="btn btn-primary">
+                        Simpan &amp; Admisi Pasien
                     </button>
                 </div>
             </form>

@@ -25,10 +25,7 @@ class SatuSehatService
     }
 
     /**
-     * Get OAuth 2.0 Access Token
-     * Uses session cache to prevent requesting token on every call
-     * 
-     * @return string|null JWT access token
+     * Get OAuth 2.0 Access Token (cached in DB to avoid requesting per call)
      */
     public function getAccessToken()
     {
@@ -81,11 +78,6 @@ class SatuSehatService
 
     /**
      * Send authenticated FHIR request to SatuSehat
-     * 
-     * @param string $method
-     * @param string $endpoint
-     * @param mixed $payload
-     * @return array
      */
     private function sendRequest($method, $endpoint, $payload = null)
     {
@@ -111,6 +103,17 @@ class SatuSehatService
         
         $result = HttpClient::request($method, $url, $headers, $payload);
 
+        // Retry once after invalidating cached token on HTTP 401 Unauthorized
+        if ($result['status_code'] === 401) {
+            $this->setDbSetting('satusehat_token', '');
+            $this->setDbSetting('satusehat_token_expires', '0');
+            $freshToken = $this->getAccessToken();
+            if ($freshToken) {
+                $headers[0] = "Authorization: Bearer " . $freshToken;
+                $result = HttpClient::request($method, $url, $headers, $payload);
+            }
+        }
+
         $responseObj = json_decode($result['body'], true);
         if (!$responseObj) {
             return [
@@ -123,21 +126,14 @@ class SatuSehatService
         return $responseObj;
     }
 
-    /**
-     * Search Patient UUID by NIK
-     * 
-     * @param string $nik
-     * @return string|null
-     */
     public function getPatientIdByNik($nik)
     {
-        $result = $this->sendRequest('GET', "Patient?identifier=https://fhir.kemkes.go.id/id/nik|" . $nik);
+        $result = $this->sendRequest('GET', "Patient?identifier=" . rawurlencode("https://fhir.kemkes.go.id/id/nik|" . $nik));
         
         if (isset($result['entry'][0]['resource']['id'])) {
             return $result['entry'][0]['resource']['id'];
         }
 
-        // Return a mock ID if disabled
         if (!$this->enabled) {
             return 'mock-patient-uuid-' . md5($nik);
         }
@@ -145,15 +141,9 @@ class SatuSehatService
         return null;
     }
 
-    /**
-     * Search Practitioner (Doctor) UUID by NIK
-     * 
-     * @param string $nik
-     * @return string|null
-     */
     public function getPractitionerIdByNik($nik)
     {
-        $result = $this->sendRequest('GET', "Practitioner?identifier=https://fhir.kemkes.go.id/id/nik|" . $nik);
+        $result = $this->sendRequest('GET', "Practitioner?identifier=" . rawurlencode("https://fhir.kemkes.go.id/id/nik|" . $nik));
         
         if (isset($result['entry'][0]['resource']['id'])) {
             return $result['entry'][0]['resource']['id'];
@@ -166,16 +156,6 @@ class SatuSehatService
         return null;
     }
 
-    /**
-     * Create Encounter (Kunjungan)
-     * 
-     * @param string $patientId FHIR Patient UUID
-     * @param string $practitionerId FHIR Practitioner UUID
-     * @param string $locationId FHIR Location UUID
-     * @param string $practitionerName Doctor Name
-     * @param string $locationName Room/Poli Name
-     * @return array
-     */
     public function createEncounter($patientId, $practitionerId, $locationId, $practitionerName, $locationName)
     {
         $payload = [
@@ -227,17 +207,6 @@ class SatuSehatService
         return $this->sendRequest('POST', 'Encounter', $payload);
     }
 
-    /**
-     * Create Observation (Tanda Vital)
-     * 
-     * @param string $encounterId FHIR Encounter UUID
-     * @param string $patientId FHIR Patient UUID
-     * @param int $systolic
-     * @param int $diastolic
-     * @param float $temp
-     * @param int $heartRate
-     * @return array
-     */
     public function createObservation($encounterId, $patientId, $systolic, $diastolic, $temp, $heartRate)
     {
         $payload = [
@@ -308,18 +277,49 @@ class SatuSehatService
             ]
         ];
 
+        if ($temp !== null && $temp !== '') {
+            $payload['component'][] = [
+                'code' => [
+                    'coding' => [
+                        [
+                            'system' => 'http://loinc.org',
+                            'code' => '8310-5',
+                            'display' => 'Body temperature'
+                        ]
+                    ]
+                ],
+                'valueQuantity' => [
+                    'value' => (float) $temp,
+                    'unit' => 'Cel',
+                    'system' => 'http://unitsofmeasure.org',
+                    'code' => 'Cel'
+                ]
+            ];
+        }
+
+        if ($heartRate !== null && $heartRate !== '') {
+            $payload['component'][] = [
+                'code' => [
+                    'coding' => [
+                        [
+                            'system' => 'http://loinc.org',
+                            'code' => '8867-4',
+                            'display' => 'Heart rate'
+                        ]
+                    ]
+                ],
+                'valueQuantity' => [
+                    'value' => (int) $heartRate,
+                    'unit' => 'beats/min',
+                    'system' => 'http://unitsofmeasure.org',
+                    'code' => '/min'
+                ]
+            ];
+        }
+
         return $this->sendRequest('POST', 'Observation', $payload);
     }
 
-    /**
-     * Create Condition (Diagnosa)
-     * 
-     * @param string $encounterId FHIR Encounter UUID
-     * @param string $patientId FHIR Patient UUID
-     * @param string $icd10Code
-     * @param string $icd10Name
-     * @return array
-     */
     public function createCondition($encounterId, $patientId, $icd10Code, $icd10Name)
     {
         $payload = [
@@ -373,18 +373,6 @@ class SatuSehatService
         return $this->sendRequest('POST', 'Condition', $payload);
     }
 
-    /**
-     * Finish Encounter (Selesai Kunjungan)
-     * 
-     * @param string $encounterId FHIR Encounter UUID
-     * @param string $patientId FHIR Patient UUID
-     * @param string $practitionerId FHIR Practitioner UUID
-     * @param string $locationId FHIR Location UUID
-     * @param string $practitionerName Doctor Name
-     * @param string $locationName Room/Poli Name
-     * @param string $startTime ISO 8601 Encounter start datetime
-     * @return array
-     */
     public function finishEncounter($encounterId, $patientId, $practitionerId, $locationId, $practitionerName, $locationName, $startTime)
     {
         $payload = [
@@ -401,6 +389,17 @@ class SatuSehatService
             ],
             'participant' => [
                 [
+                    'type' => [
+                        [
+                            'coding' => [
+                                [
+                                    'system' => 'http://terminology.hl7.org/CodeSystem/v3-ParticipationType',
+                                    'code' => 'PPRF',
+                                    'display' => 'primary performer'
+                                ]
+                            ]
+                        ]
+                    ],
                     'individual' => [
                         'reference' => 'Practitioner/' . $practitionerId,
                         'display' => $practitionerName
@@ -424,12 +423,9 @@ class SatuSehatService
             ]
         ];
 
-        return $this->sendRequest('PUT', 'Encounter/' . $encounterId, $payload);
+        return $this->sendRequest('PUT', 'Encounter/' . rawurlencode((string) $encounterId), $payload);
     }
 
-    /**
-     * Log details of a simulated integration request
-     */
     private function logMockRequest($method, $endpoint, $payload)
     {
         $logPath = STORAGE_PATH . '/logs/satusehat.log';
@@ -449,9 +445,6 @@ class SatuSehatService
         error_log($logEntry, 3, $logPath);
     }
 
-    /**
-     * Return mock responses for dry runs
-     */
     private function getMockResponse($endpoint, $payload)
     {
         $id = 'mock-ss-uuid-' . sprintf('%04x%04x-%04x-%04x-%04x-%04x%04x%04x', mt_rand(0, 0xffff), mt_rand(0, 0xffff), mt_rand(0, 0xffff), mt_rand(0, 0x0fff) | 0x4000, mt_rand(0, 0x3fff) | 0x8000, mt_rand(0, 0xffff), mt_rand(0, 0xffff), mt_rand(0, 0xffff));
@@ -464,9 +457,6 @@ class SatuSehatService
         ];
     }
 
-    /**
-     * Get a setting value from database
-     */
     private function getDbSetting($key)
     {
         try {
@@ -478,25 +468,15 @@ class SatuSehatService
         }
     }
 
-    /**
-     * Set a setting value in database (upsert)
-     */
     private function setDbSetting($key, $value)
     {
         try {
-            $row = Database::fetchOne("SELECT id FROM system_settings WHERE setting_key = ?", [$key]);
-            if ($row) {
-                Database::update('system_settings', ['setting_value' => $value], ['setting_key' => $key]);
-            } else {
-                Database::insert('system_settings', [
-                    'setting_key' => $key,
-                    'setting_value' => $value,
-                    'setting_type' => 'string',
-                    'category' => 'security',
-                    'description' => 'SatuSehat temporary integration token/expiry',
-                    'is_public' => 0
-                ]);
-            }
+            Database::query(
+                "INSERT INTO system_settings (setting_key, setting_value, setting_type, category, description, is_public)
+                 VALUES (?, ?, 'string', 'security', 'SatuSehat temporary integration token/expiry', 0)
+                 ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)",
+                [$key, $value]
+            );
             return true;
         } catch (Exception $e) {
             error_log("SatuSehatService: Failed to set DB setting {$key}: " . $e->getMessage());

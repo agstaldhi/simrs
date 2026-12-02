@@ -60,7 +60,7 @@ $availableUsers = $data['availableUsers'] ?? [];
                                                     <button 
                                                         type="button" 
                                                         class="btn btn-sm btn-info btn-accessible-sm" 
-                                                        onclick="editDoctor(<?= htmlspecialchars(json_encode($doc)) ?>)"
+                                                        onclick="editDoctor(<?= e(json_encode($doc) ?: '{}') ?>)"
                                                         title="Ubah profil dokter">
                                                         Ubah
                                                     </button>

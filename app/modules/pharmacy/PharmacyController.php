@@ -12,9 +12,6 @@ class PharmacyController extends Controller
         $this->requireAuth();
     }
 
-    /**
-     * Display list of prescriptions
-     */
     public function prescriptions()
     {
         $this->requirePermission('pharmacy.view_prescriptions');
@@ -49,7 +46,6 @@ class PharmacyController extends Controller
 
         $prescriptions = Database::fetchAll($query, $params);
 
-        // Fetch prescription items for each prescription
         foreach ($prescriptions as $key => $pres) {
             $prescriptions[$key]['items'] = Database::fetchAll(
                 "SELECT pi.*, m.name AS medicine_name, m.code AS medicine_code, m.unit 
@@ -72,9 +68,6 @@ class PharmacyController extends Controller
         $this->view('pharmacy/views/prescriptions', $data);
     }
 
-    /**
-     * Dispense a prescription, subtract from inventory stock, and add movement history
-     */
     public function dispense($id)
     {
         $this->requirePermission('pharmacy.dispense');
@@ -96,81 +89,104 @@ class PharmacyController extends Controller
             $this->redirect('pharmacy/prescriptions?status=dispensed');
         }
 
-        $items = Database::fetchAll("SELECT * FROM prescription_items WHERE prescription_id = ?", [$id]);
-
         try {
             Database::beginTransaction();
 
+            $prescription = Database::fetchOne("SELECT * FROM prescriptions WHERE id = ? FOR UPDATE", [$id]);
+            if (!$prescription) {
+                throw new Exception('Resep tidak ditemukan.');
+            }
+            if ($prescription['status'] === 'dispensed') {
+                throw new Exception('Resep ini sudah diserahkan sebelumnya.');
+            }
+            if ($prescription['status'] === 'cancelled') {
+                throw new Exception('Resep yang sudah dibatalkan tidak dapat diserahkan.');
+            }
+
+            $preferredLocation = 'main_pharmacy';
+            if (!empty($prescription['visit_id'])) {
+                $visit = Database::fetchOne("SELECT visit_type FROM patient_visits WHERE id = ?", [$prescription['visit_id']]);
+                if (($visit['visit_type'] ?? '') === 'inpatient') {
+                    $preferredLocation = 'inpatient_pharmacy';
+                } elseif (($visit['visit_type'] ?? '') === 'emergency') {
+                    $preferredLocation = 'igd_pharmacy';
+                }
+            }
+
+            $items = Database::fetchAll("SELECT * FROM prescription_items WHERE prescription_id = ?", [$id]);
             $totalPrice = 0;
 
             foreach ($items as $item) {
-                // Find stock in main pharmacy
-                $stock = Database::fetchOne(
-                    "SELECT * FROM medicine_stock 
-                     WHERE medicine_id = ? AND location = 'main_pharmacy' AND quantity >= ? 
-                     ORDER BY expiry_date ASC LIMIT 1",
-                    [$item['medicine_id'], $item['quantity']]
-                );
-
-                if (!$stock) {
-                    // Try to find any stock regardless of quantity to dispense what is available or error out
-                    $stock = Database::fetchOne(
-                        "SELECT * FROM medicine_stock 
-                         WHERE medicine_id = ? AND location = 'main_pharmacy' 
-                         ORDER BY quantity DESC LIMIT 1"
-                    );
-                    
-                    if (!$stock || $stock['quantity'] < $item['quantity']) {
-                        // Get medicine name for error message
-                        $med = Database::fetchOne("SELECT name FROM medicines WHERE id = ?", [$item['medicine_id']]);
-                        throw new Exception("Stok obat '" . ($med['name'] ?? 'Obat') . "' tidak mencukupi di Apotek Utama.");
-                    }
+                $neededQty = (int) $item['quantity'];
+                if ($neededQty <= 0) {
+                    continue;
                 }
 
-                // Calculate cost
-                $medDetails = Database::fetchOne("SELECT selling_price FROM medicines WHERE id = ?", [$item['medicine_id']]);
-                $itemPrice = $medDetails['selling_price'] ?? 0;
-                $itemSubtotal = $itemPrice * $item['quantity'];
+                $batches = Database::fetchAll(
+                    "SELECT * FROM medicine_stock
+                     WHERE medicine_id = ?
+                       AND location IN (?, 'main_pharmacy')
+                       AND quantity > 0
+                       AND (expiry_date IS NULL OR expiry_date >= CURDATE())
+                     ORDER BY (location = ?) DESC, COALESCE(expiry_date, '9999-12-31') ASC
+                     FOR UPDATE",
+                    [$item['medicine_id'], $preferredLocation, $preferredLocation]
+                );
+
+                $totalAvailable = array_sum(array_map(fn($b) => (int) $b['quantity'], $batches));
+                $medDetails = Database::fetchOne("SELECT name, selling_price FROM medicines WHERE id = ?", [$item['medicine_id']]);
+                if ($totalAvailable < $neededQty) {
+                    throw new Exception("Stok obat aktif (non-kadaluarsa) '" . ($medDetails['name'] ?? 'Obat') . "' tidak mencukupi (butuh {$neededQty}, tersedia {$totalAvailable}).");
+                }
+
+                $itemPrice = (float) ($medDetails['selling_price'] ?? 0);
+                $itemSubtotal = $itemPrice * $neededQty;
                 $totalPrice += $itemSubtotal;
 
-                // Update item price
                 Database::update('prescription_items', [
-                    'price' => $itemPrice,
-                    'total' => $itemSubtotal
-                ], ['id' => $item['id']]);
-
-                // Reduce stock
-                $qtyBefore = $stock['quantity'];
-                $qtyAfter = $qtyBefore - $item['quantity'];
-
-                Database::update('medicine_stock', [
-                    'quantity' => $qtyAfter,
-                    'last_updated' => date('Y-m-d H:i:s'),
-                    'updated_by' => Session::getUserId()
-                ], ['id' => $stock['id']]);
-
-                // Log movement
-                Database::insert('medicine_stock_movements', [
-                    'medicine_id' => $item['medicine_id'],
-                    'movement_type' => 'out',
-                    'reference_type' => 'prescription',
-                    'reference_id' => $id,
-                    'reference_number' => $prescription['prescription_number'],
-                    'quantity' => $item['quantity'],
                     'unit_price' => $itemPrice,
                     'total_price' => $itemSubtotal,
-                    'batch_number' => $stock['batch_number'],
-                    'expiry_date' => $stock['expiry_date'],
-                    'location' => 'main_pharmacy',
-                    'stock_before' => $qtyBefore,
-                    'stock_after' => $qtyAfter,
-                    'movement_date' => date('Y-m-d H:i:s'),
-                    'created_by' => Session::getUserId(),
-                    'created_at' => date('Y-m-d H:i:s')
-                ]);
+                    'dispensed_quantity' => $neededQty,
+                    'status' => 'dispensed'
+                ], ['id' => $item['id']]);
+
+                $remaining = $neededQty;
+                foreach ($batches as $batch) {
+                    if ($remaining <= 0) {
+                        break;
+                    }
+                    $qtyBefore = (int) $batch['quantity'];
+                    $take = min($qtyBefore, $remaining);
+                    $qtyAfter = $qtyBefore - $take;
+                    $remaining -= $take;
+
+                    Database::update('medicine_stock', [
+                        'quantity' => $qtyAfter,
+                        'last_updated' => date('Y-m-d H:i:s'),
+                        'updated_by' => Session::getUserId()
+                    ], ['id' => $batch['id']]);
+
+                    Database::insert('medicine_stock_movements', [
+                        'medicine_id' => $item['medicine_id'],
+                        'movement_type' => 'out',
+                        'reference_type' => 'prescription',
+                        'reference_id' => $id,
+                        'reference_number' => $prescription['prescription_number'],
+                        'quantity' => -$take,
+                        'unit_price' => $itemPrice,
+                        'total_price' => $itemPrice * $take,
+                        'batch_number' => $batch['batch_number'],
+                        'expiry_date' => $batch['expiry_date'],
+                        'location' => $batch['location'],
+                        'stock_before' => $qtyBefore,
+                        'stock_after' => $qtyAfter,
+                        'movement_date' => date('Y-m-d H:i:s'),
+                        'created_by' => Session::getUserId(),
+                        'created_at' => date('Y-m-d H:i:s')
+                    ]);
+                }
             }
 
-            // Update prescription status
             Database::update('prescriptions', [
                 'status' => 'dispensed',
                 'total_amount' => $totalPrice,
@@ -178,52 +194,17 @@ class PharmacyController extends Controller
                 'dispensed_by' => Session::getUserId()
             ], ['id' => $id]);
 
-            // Add to billing invoice if visit exists
-            if ($prescription['visit_id']) {
-                $invoice = Database::fetchOne("SELECT id FROM invoices WHERE visit_id = ?", [$prescription['visit_id']]);
-                if ($invoice && $totalPrice > 0) {
-                    // Check if recipe is already invoiced
-                    $existingInvItem = Database::fetchOne(
-                        "SELECT id FROM invoice_items WHERE invoice_id = ? AND item_type = 'medicine' AND reference_id = ?",
-                        [$invoice['id'], $id]
-                    );
-
-                    if (!$existingInvItem) {
-                        Database::insert('invoice_items', [
-                            'invoice_id' => $invoice['id'],
-                            'item_type' => 'medicine',
-                            'item_code' => $prescription['prescription_number'],
-                            'item_name' => 'Resep Obat (' . $prescription['prescription_number'] . ')',
-                            'quantity' => 1,
-                            'unit_price' => $totalPrice,
-                            'subtotal' => $totalPrice,
-                            'total' => $totalPrice,
-                            'reference_id' => $id,
-                            'created_at' => date('Y-m-d H:i:s')
-                        ]);
-
-                        // Recalculate invoice totals
-                        $totals = Database::fetchOne(
-                            "SELECT SUM(total) as subtotal FROM invoice_items WHERE invoice_id = ?",
-                            [$invoice['id']]
-                        );
-                        $newSubtotal = $totals['subtotal'] ?? 0;
-                        
-                        $inv = Database::fetchOne("SELECT discount_percentage, tax_percentage, paid_amount FROM invoices WHERE id = ?", [$invoice['id']]);
-                        $discountAmount = ($inv['discount_percentage'] / 100) * $newSubtotal;
-                        $taxAmount = ($inv['tax_percentage'] / 100) * ($newSubtotal - $discountAmount);
-                        $newTotal = $newSubtotal - $discountAmount + $taxAmount;
-                        $outstanding = $newTotal - $inv['paid_amount'];
-
-                        Database::update('invoices', [
-                            'subtotal' => $newSubtotal,
-                            'discount_amount' => $discountAmount,
-                            'tax_amount' => $taxAmount,
-                            'total_amount' => $newTotal,
-                            'outstanding_amount' => $outstanding
-                        ], ['id' => $invoice['id']]);
-                    }
-                }
+            if ($prescription['visit_id'] && $totalPrice > 0) {
+                BillingService::addItemAndRecalculate($prescription['visit_id'], [
+                    'item_type' => 'medicine',
+                    'item_code' => $prescription['prescription_number'],
+                    'item_name' => 'Resep Obat (' . $prescription['prescription_number'] . ')',
+                    'quantity' => 1,
+                    'unit_price' => $totalPrice,
+                    'subtotal' => $totalPrice,
+                    'total' => $totalPrice,
+                    'reference_id' => $id,
+                ], Session::getUserId());
             }
 
             Database::commit();
@@ -240,12 +221,9 @@ class PharmacyController extends Controller
         }
     }
 
-    /**
-     * Display medicine catalog
-     */
     public function medicines()
     {
-        $this->requirePermission('pharmacy.view_prescriptions');
+        $this->requirePermission('pharmacy.view_stock');
 
         $search = $this->get('search', '');
         $category = $this->get('category', '');
@@ -281,12 +259,9 @@ class PharmacyController extends Controller
         $this->view('pharmacy/views/medicines', $data);
     }
 
-    /**
-     * Display current medicine stocks across locations
-     */
     public function stock()
     {
-        $this->requirePermission('pharmacy.view_prescriptions');
+        $this->requirePermission('pharmacy.view_stock');
 
         $location = $this->get('location', 'main_pharmacy');
         $search = $this->get('search', '');

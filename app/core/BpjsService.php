@@ -27,13 +27,7 @@ class BpjsService
     }
 
     /**
-     * Send signed request to BPJS API
-     * 
-     * @param string $method
-     * @param string $endpoint
-     * @param mixed $payload
-     * @param bool $isAntrean
-     * @return array Response array in standard BPJS VClaim format
+     * Send signed request to BPJS API (VClaim or Antrean Online)
      */
     private function sendRequest($method, $endpoint, $payload = null, $isAntrean = false)
     {
@@ -51,7 +45,7 @@ class BpjsService
             "X-Timestamp: " . $timestamp,
             "X-Signature: " . $signature,
             "user_key: " . $userKey,
-            "Content-Type: " . ($method === 'POST' ? 'application/x-www-form-urlencoded' : 'application/json')
+            "Content-Type: " . (is_array($payload) ? 'application/json' : ($method === 'POST' ? 'application/x-www-form-urlencoded' : 'application/json'))
         ];
 
         $url = rtrim($this->baseUrl, '/') . '/' . ltrim($endpoint, '/');
@@ -83,7 +77,8 @@ class BpjsService
         if (isset($responseObj['response']) && is_string($responseObj['response']) && !empty($responseObj['response'])) {
             $decrypted = BpjsCrypt::decryptResponse($responseObj['response'], $this->consId, $this->secretKey, $timestamp);
             if ($decrypted !== false) {
-                $responseObj['response'] = json_decode($decrypted, true) ?: $decrypted;
+                $decodedJson = json_decode($decrypted, true);
+                $responseObj['response'] = (json_last_error() === JSON_ERROR_NONE) ? $decodedJson : $decrypted;
             } else {
                 $responseObj['metaData']['message'] .= ' (Decryption Failed)';
             }
@@ -92,39 +87,22 @@ class BpjsService
         return $responseObj;
     }
 
-    /**
-     * Check BPJS Member Status by NIK or Card Number
-     * 
-     * @param string $noKartuOrNik
-     * @return array
-     */
     public function checkKepesertaan($noKartuOrNik)
     {
-        $isNik = strlen($noKartuOrNik) === 16;
+        $encoded = rawurlencode((string) $noKartuOrNik);
+        $isNik = strlen((string) $noKartuOrNik) === 16;
         $endpoint = $isNik 
-            ? "Peserta/nik/" . $noKartuOrNik 
-            : "Peserta/nokartu/" . $noKartuOrNik;
+            ? "Peserta/nik/" . $encoded 
+            : "Peserta/nokartu/" . $encoded;
             
         return $this->sendRequest('GET', $endpoint);
     }
 
-    /**
-     * Check Referral (Rujukan) by Referral Number
-     * 
-     * @param string $noRujukan
-     * @return array
-     */
     public function checkRujukan($noRujukan)
     {
-        return $this->sendRequest('GET', "Rujukan/" . $noRujukan);
+        return $this->sendRequest('GET', "Rujukan/" . rawurlencode((string) $noRujukan));
     }
 
-    /**
-     * Create SEP (Surat Eligibilitas Peserta)
-     * 
-     * @param array $params
-     * @return array
-     */
     public function createSEP($params)
     {
         return $this->sendRequest('POST', "SEP/2.0/insert", $params);
@@ -132,11 +110,6 @@ class BpjsService
 
     /**
      * Update Queue Status (Task ID 1-7)
-     * 
-     * @param string $antreanId Kode booking antrean
-     * @param int $taskId ID Task (1-7)
-     * @param int|null $waktu Epoch timestamp in milliseconds
-     * @return array
      */
     public function updateTaskId($antreanId, $taskId, $waktu = null)
     {

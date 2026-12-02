@@ -12,9 +12,6 @@ class LaboratoryController extends Controller
         $this->requireAuth();
     }
 
-    /**
-     * Display lab orders queue
-     */
     public function orders()
     {
         $this->requirePermission('lab.view_orders');
@@ -49,7 +46,6 @@ class LaboratoryController extends Controller
 
         $orders = Database::fetchAll($query, $params);
 
-        // Fetch items for each order
         foreach ($orders as $key => $order) {
             $orders[$key]['items'] = Database::fetchAll(
                 "SELECT loi.*, lt.name AS test_name, lt.category 
@@ -72,9 +68,6 @@ class LaboratoryController extends Controller
         $this->view('laboratory/views/orders', $data);
     }
 
-    /**
-     * Display interface for inputting lab results
-     */
     public function results()
     {
         $this->requirePermission('lab.input_results');
@@ -103,7 +96,6 @@ class LaboratoryController extends Controller
             $this->redirect('laboratory/orders');
         }
 
-        // Get order items and their template configurations
         $items = Database::fetchAll(
             "SELECT loi.*, lt.name AS test_name, lt.category, lt.unit AS template_unit, lt.reference_range AS template_range,
                     lr.id AS result_id, lr.result_value, lr.result_unit, lr.reference_range, lr.result_flag, lr.result_interpretation
@@ -123,9 +115,6 @@ class LaboratoryController extends Controller
         $this->view('laboratory/views/results', $data);
     }
 
-    /**
-     * Process result inputs (performed by lab staff, verified by pathologist)
-     */
     public function inputResults($id)
     {
         $this->requirePermission('lab.input_results');
@@ -137,6 +126,9 @@ class LaboratoryController extends Controller
         $this->requireCsrf();
 
         $action = $this->post('action', 'save'); // 'save' (draft) or 'verify' (validation by pathologist)
+        if ($action === 'verify') {
+            $this->requirePermission('lab.approve_results');
+        }
         $results = $this->post('results', []); // array of loi_id => [value, flag, interpretation]
 
         $order = Database::fetchOne("SELECT * FROM lab_orders WHERE id = ?", [$id]);
@@ -160,19 +152,20 @@ class LaboratoryController extends Controller
                     continue;
                 }
 
-                // Get template info to retrieve base units & reference range
                 $item = Database::fetchOne(
                     "SELECT loi.*, lt.unit, lt.reference_range 
                      FROM lab_order_items loi 
                      JOIN lab_templates lt ON loi.lab_template_id = lt.id 
-                     WHERE loi.id = ?",
-                    [$loiId]
+                     WHERE loi.id = ? AND loi.lab_order_id = ?",
+                    [$loiId, $id]
                 );
 
                 if (!$item) continue;
 
-                // Check if result record already exists
-                $existingResult = Database::fetchOne("SELECT id FROM lab_results WHERE lab_order_item_id = ?", [$loiId]);
+                $existingResult = Database::fetchOne(
+                    "SELECT id FROM lab_results WHERE lab_order_item_id = ? AND lab_order_id = ?",
+                    [$loiId, $id]
+                );
 
                 if ($existingResult) {
                     Database::update('lab_results', [
@@ -201,11 +194,9 @@ class LaboratoryController extends Controller
                     ]);
                 }
 
-                // Update item status
-                Database::update('lab_order_items', ['status' => 'completed'], ['id' => $loiId]);
+                Database::update('lab_order_items', ['status' => 'completed'], ['id' => $loiId, 'lab_order_id' => $id]);
             }
 
-            // Update main lab order status
             $newOrderStatus = 'in_progress';
             if ($action === 'verify') {
                 $newOrderStatus = 'completed';
@@ -217,60 +208,26 @@ class LaboratoryController extends Controller
                     'verified_at' => date('Y-m-d H:i:s')
                 ], ['id' => $id]);
 
-                // Create billing invoice item if visit exists
                 if ($order['visit_id']) {
-                    // Check if invoice exists for this visit
-                    $invoice = Database::fetchOne("SELECT id FROM invoices WHERE visit_id = ?", [$order['visit_id']]);
-                    if ($invoice) {
-                        // Calculate total price of lab order items
-                        $totalPrice = Database::fetchOne("SELECT SUM(price) as total FROM lab_order_items WHERE lab_order_id = ?", [$id])['total'] ?? 0;
-                        
-                        // Check if lab item is already in invoice
-                        $existingInvoiceItem = Database::fetchOne(
-                            "SELECT id FROM invoice_items WHERE invoice_id = ? AND item_type = 'laboratory' AND reference_id = ?",
-                            [$invoice['id'], $id]
-                        );
+                    $totalPrice = (float) (Database::fetchOne(
+                        "SELECT COALESCE(SUM(price), 0) AS total FROM lab_order_items WHERE lab_order_id = ?",
+                        [$id]
+                    )['total'] ?? 0);
 
-                        if (!$existingInvoiceItem && $totalPrice > 0) {
-                            Database::insert('invoice_items', [
-                                'invoice_id' => $invoice['id'],
-                                'item_type' => 'laboratory',
-                                'item_code' => $order['order_number'],
-                                'item_name' => 'Pemeriksaan Laboratorium (' . $order['order_number'] . ')',
-                                'quantity' => 1,
-                                'unit_price' => $totalPrice,
-                                'subtotal' => $totalPrice,
-                                'total' => $totalPrice,
-                                'reference_id' => $id,
-                                'created_at' => date('Y-m-d H:i:s')
-                            ]);
-
-                            // Recalculate invoice totals
-                            $totals = Database::fetchOne(
-                                "SELECT SUM(total) as subtotal FROM invoice_items WHERE invoice_id = ?",
-                                [$invoice['id']]
-                            );
-                            $newSubtotal = $totals['subtotal'] ?? 0;
-                            
-                            // Check tax/discount
-                            $inv = Database::fetchOne("SELECT discount_percentage, tax_percentage, paid_amount FROM invoices WHERE id = ?", [$invoice['id']]);
-                            $discountAmount = ($inv['discount_percentage'] / 100) * $newSubtotal;
-                            $taxAmount = ($inv['tax_percentage'] / 100) * ($newSubtotal - $discountAmount);
-                            $newTotal = $newSubtotal - $discountAmount + $taxAmount;
-                            $outstanding = $newTotal - $inv['paid_amount'];
-
-                            Database::update('invoices', [
-                                'subtotal' => $newSubtotal,
-                                'discount_amount' => $discountAmount,
-                                'tax_amount' => $taxAmount,
-                                'total_amount' => $newTotal,
-                                'outstanding_amount' => $outstanding
-                            ], ['id' => $invoice['id']]);
-                        }
+                    if ($totalPrice > 0) {
+                        BillingService::addItemAndRecalculate($order['visit_id'], [
+                            'item_type' => 'laboratory',
+                            'item_code' => $order['order_number'],
+                            'item_name' => 'Pemeriksaan Laboratorium (' . $order['order_number'] . ')',
+                            'quantity' => 1,
+                            'unit_price' => $totalPrice,
+                            'subtotal' => $totalPrice,
+                            'total' => $totalPrice,
+                            'reference_id' => $id,
+                        ], Session::getUserId());
                     }
                 }
             } else {
-                // Just update to in_progress or sample_collected
                 Database::update('lab_orders', ['order_status' => 'in_progress'], ['id' => $id]);
             }
 
@@ -290,9 +247,6 @@ class LaboratoryController extends Controller
         }
     }
 
-    /**
-     * Display Reference Templates for lab examinations
-     */
     public function templates()
     {
         $this->requirePermission('lab.view_orders');

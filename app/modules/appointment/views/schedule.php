@@ -65,7 +65,7 @@ $days = [
                                             </td>
                                             <td>
                                                 <span class="badge bg-soft-info text-info font-md font-bold">
-                                                    <?= date('H:i', strtotime($sched['start_time'])) ?> - <?= date('H:i', strtotime($sched['end_time'])) ?> WIB
+                                                    <?= e(formatDatetime($sched['start_time'] ?? null, 'H:i')) ?> - <?= e(formatDatetime($sched['end_time'] ?? null, 'H:i')) ?> WIB
                                                 </span>
                                             </td>
                                             <td class="text-center font-bold font-md"><?= (int)$sched['quota'] ?></td>

@@ -1,32 +1,20 @@
-<?php
-/**
- * Patient Create View
- * Form pendaftaran pasien baru
- */
-?>
-
 <div class="patients-container mt-3">
-
-    <!-- Page Header -->
     <div class="page-header mb-4" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
         <div>
-            <h1 class="font-xl font-bold">➕ Daftar Pasien Baru</h1>
+            <h1 class="font-xl font-bold">Daftar Pasien Baru</h1>
             <p class="text-muted font-md">Isi formulir di bawah ini untuk mendaftarkan pasien baru ke sistem SIMRS.</p>
         </div>
         <a href="<?= url('patient') ?>" class="btn btn-secondary" style="text-decoration: none; padding: 10px 20px; font-weight: bold;">
-            ← Kembali ke Daftar Pasien
+            &larr; Kembali ke Daftar Pasien
         </a>
     </div>
 
     <form action="<?= url('patient/store') ?>" method="POST" id="formDaftarPasien">
         <?= CSRF::getField() ?>
 
-        <!-- ===================== -->
-        <!-- SECTION: Data Identitas -->
-        <!-- ===================== -->
         <div class="card shadow-sm mb-4">
             <div class="card-header" style="background: #f8f9fa; padding: 16px 20px; border-bottom: 2px solid #dee2e6;">
-                <h3 style="margin: 0; font-size: 1.1rem; font-weight: 700;">👤 Data Identitas Pasien</h3>
+                <h3 style="margin: 0; font-size: 1.1rem; font-weight: 700;">Data Identitas Pasien</h3>
             </div>
             <div class="card-body" style="padding: 24px;">
                 <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 20px;">
@@ -42,7 +30,7 @@
                         <label for="title" class="form-label">Gelar / Sapaan <span style="color: red;">*</span></label>
                         <select id="title" name="title" class="form-control" required>
                             <option value="">-- Pilih --</option>
-                            <?php foreach (['Tn', 'Ny', 'Nn', 'By', 'An'] as $t): ?>
+                            <?php foreach (['Tn.', 'Ny.', 'Nn.', 'An.'] as $t): ?>
                                 <option value="<?= $t ?>" <?= old('title') === $t ? 'selected' : '' ?>><?= $t ?></option>
                             <?php endforeach; ?>
                         </select>
@@ -103,8 +91,16 @@
                         <label for="education" class="form-label">Pendidikan Terakhir</label>
                         <select id="education" name="education" class="form-control">
                             <?php
-                            $educations = ['sd' => 'SD', 'smp' => 'SMP', 'sma' => 'SMA/SMK',
-                                           'd3' => 'D3', 's1' => 'S1', 's2' => 'S2', 's3' => 'S3', 'lainnya' => 'Lainnya'];
+                            $educations = [
+                                'tidak_sekolah' => 'Tidak Sekolah',
+                                'sd' => 'SD',
+                                'smp' => 'SMP',
+                                'sma' => 'SMA/SMK',
+                                'diploma' => 'Diploma (D3)',
+                                'sarjana' => 'Sarjana (S1)',
+                                'magister' => 'Magister (S2)',
+                                'doktor' => 'Doktor (S3)'
+                            ];
                             foreach ($educations as $val => $label): ?>
                                 <option value="<?= $val ?>" <?= old('education', 'sma') === $val ? 'selected' : '' ?>><?= $label ?></option>
                             <?php endforeach; ?>
@@ -134,12 +130,9 @@
             </div>
         </div>
 
-        <!-- ===================== -->
-        <!-- SECTION: Alamat -->
-        <!-- ===================== -->
         <div class="card shadow-sm mb-4">
             <div class="card-header" style="background: #f8f9fa; padding: 16px 20px; border-bottom: 2px solid #dee2e6;">
-                <h3 style="margin: 0; font-size: 1.1rem; font-weight: 700;">🏠 Alamat Tempat Tinggal</h3>
+                <h3 style="margin: 0; font-size: 1.1rem; font-weight: 700;">Alamat Tempat Tinggal</h3>
             </div>
             <div class="card-body" style="padding: 24px;">
                 <div class="form-group mb-3">
@@ -195,12 +188,9 @@
             </div>
         </div>
 
-        <!-- ===================== -->
-        <!-- SECTION: Kontak -->
-        <!-- ===================== -->
         <div class="card shadow-sm mb-4">
             <div class="card-header" style="background: #f8f9fa; padding: 16px 20px; border-bottom: 2px solid #dee2e6;">
-                <h3 style="margin: 0; font-size: 1.1rem; font-weight: 700;">📞 Informasi Kontak</h3>
+                <h3 style="margin: 0; font-size: 1.1rem; font-weight: 700;">Informasi Kontak</h3>
             </div>
             <div class="card-body" style="padding: 24px;">
                 <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 20px;">
@@ -226,12 +216,9 @@
             </div>
         </div>
 
-        <!-- ===================== -->
-        <!-- SECTION: Data Jaminan -->
-        <!-- ===================== -->
         <div class="card shadow-sm mb-4">
             <div class="card-header" style="background: #f8f9fa; padding: 16px 20px; border-bottom: 2px solid #dee2e6;">
-                <h3 style="margin: 0; font-size: 1.1rem; font-weight: 700;">💳 Data Jaminan Kesehatan</h3>
+                <h3 style="margin: 0; font-size: 1.1rem; font-weight: 700;">Data Jaminan Kesehatan</h3>
             </div>
             <div class="card-body" style="padding: 24px;">
                 <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 20px;">
@@ -239,7 +226,7 @@
                         <label for="insurance_type" class="form-label">Jenis Jaminan</label>
                         <select id="insurance_type" name="insurance_type" class="form-control">
                             <?php
-                            $insurances = ['umum' => 'Umum (Mandiri)', 'bpjs' => 'BPJS Kesehatan', 'asuransi' => 'Asuransi Swasta'];
+                            $insurances = ['umum' => 'Umum (Mandiri)', 'bpjs' => 'BPJS Kesehatan', 'asuransi_swasta' => 'Asuransi Swasta'];
                             foreach ($insurances as $val => $label): ?>
                                 <option value="<?= $val ?>" <?= old('insurance_type', 'umum') === $val ? 'selected' : '' ?>><?= $label ?></option>
                             <?php endforeach; ?>
@@ -255,12 +242,9 @@
             </div>
         </div>
 
-        <!-- ===================== -->
-        <!-- SECTION: Kontak Darurat -->
-        <!-- ===================== -->
         <div class="card shadow-sm mb-4">
             <div class="card-header" style="background: #f8f9fa; padding: 16px 20px; border-bottom: 2px solid #dee2e6;">
-                <h3 style="margin: 0; font-size: 1.1rem; font-weight: 700;">🚨 Kontak Darurat</h3>
+                <h3 style="margin: 0; font-size: 1.1rem; font-weight: 700;">Kontak Darurat</h3>
             </div>
             <div class="card-body" style="padding: 24px;">
                 <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 20px;">
@@ -286,18 +270,15 @@
             </div>
         </div>
 
-        <!-- ===================== -->
-        <!-- Tombol Aksi -->
-        <!-- ===================== -->
         <div class="card shadow-sm mb-4">
             <div class="card-body" style="padding: 20px; display: flex; gap: 12px; justify-content: flex-end; flex-wrap: wrap;">
                 <a href="<?= url('patient') ?>" class="btn btn-secondary"
                    style="text-decoration: none; padding: 12px 28px; font-weight: bold; font-size: 15px;">
-                    ✕ Batal
+                    Batal
                 </a>
                 <button type="submit" class="btn btn-primary"
                         style="padding: 12px 32px; font-weight: bold; font-size: 15px;">
-                    💾 Simpan Data Pasien
+                    Simpan Data Pasien
                 </button>
             </div>
         </div>

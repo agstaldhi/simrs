@@ -20,11 +20,11 @@ unset($_SESSION['flash']);
         <div class="page-action" style="display: flex; gap: 8px;">
             <?php if ($action === 'list'): ?>
                 <a href="<?= url('hr/employees?action=add') ?>" class="btn btn-primary font-bold font-md">
-                    ➕ Tambah Pegawai Baru
+                    + Tambah Pegawai Baru
                 </a>
             <?php else: ?>
                 <a href="<?= url('hr/employees') ?>" class="btn btn-outline-secondary font-bold font-md">
-                    ◀️ Kembali ke Daftar
+                    &laquo; Kembali ke Daftar
                 </a>
             <?php endif; ?>
             <a href="<?= url('hr/attendance') ?>" class="btn btn-outline-primary font-bold font-md">
@@ -45,8 +45,8 @@ unset($_SESSION['flash']);
         <?php
         $isEdit = ($action === 'edit');
         $formAction = $isEdit ? url('hr/employees/update/' . $editingEmployee['id']) : url('hr/employees/store');
-        $formTitle = $isEdit ? '📝 Edit Data Pegawai' : '📝 Pendaftaran Pegawai Baru';
-        $submitBtnText = $isEdit ? '💾 Simpan Perubahan' : '💾 Daftarkan Pegawai';
+        $formTitle = $isEdit ? 'Edit Data Pegawai' : 'Pendaftaran Pegawai Baru';
+        $submitBtnText = $isEdit ? 'Simpan Perubahan' : 'Daftarkan Pegawai';
         
         $valFullName = $isEdit ? $editingEmployee['full_name'] : '';
         $valNik = $isEdit ? $editingEmployee['nik'] : '';
@@ -80,7 +80,7 @@ unset($_SESSION['flash']);
 
                             <div class="mb-3">
                                 <label for="nik" class="form-label font-md font-bold">NIK KTP <span class="text-danger">*</span></label>
-                                <input type="text" id="nik" name="nik" value="<?= e($valNik) ?>" class="form-control form-control-accessible" max_length="16" required>
+                                <input type="text" id="nik" name="nik" value="<?= e($valNik) ?>" class="form-control form-control-accessible" maxlength="16" required>
                             </div>
 
                             <div class="row">
@@ -155,6 +155,17 @@ unset($_SESSION['flash']);
                                     <option value="retired" <?= $valStatus === 'retired' ? 'selected' : '' ?>>Pensiun</option>
                                 </select>
                             </div>
+
+                            <div class="row">
+                                <div class="col-md-6 mb-3">
+                                    <label for="license_number" class="form-label font-md font-bold">No. STR / SIP (Nakes)</label>
+                                    <input type="text" id="license_number" name="license_number" value="<?= e($editingEmployee['license_number'] ?? '') ?>" class="form-control form-control-accessible" placeholder="STR/SIP tenaga medis">
+                                </div>
+                                <div class="col-md-6 mb-3">
+                                    <label for="license_expiry_date" class="form-label font-md font-bold">Masa Berlaku STR/SIP</label>
+                                    <input type="date" id="license_expiry_date" name="license_expiry_date" value="<?= e($editingEmployee['license_expiry_date'] ?? '') ?>" class="form-control form-control-accessible">
+                                </div>
+                            </div>
                         </div>
                     </div>
 
@@ -216,15 +227,15 @@ unset($_SESSION['flash']);
                     <table class="table table-hover table-striped mb-0">
                         <thead>
                             <tr>
-                                <th scope="col" class="font-md">NIP / Nama</th>
-                                <th scope="col" class="font-md">NIK / JK</th>
-                                <th scope="col" class="font-md">Unit / Departemen</th>
-                                <th scope="col" class="font-md">Jabatan / Profesi</th>
-                                <th scope="col" class="font-md text-center">Tipe Kontrak</th>
-                                <th scope="col" class="font-md">Masa Kerja</th>
-                                <th scope="col" class="font-md text-center">Akses Sistem</th>
-                                <th scope="col" class="font-md text-center">Status</th>
-                                <th scope="col" class="font-md text-center">Aksi</th>
+                                <th scope="col">NIP / Nama</th>
+                                <th scope="col">NIK / JK</th>
+                                <th scope="col">Departemen</th>
+                                <th scope="col">Jabatan / STR-SIP</th>
+                                <th scope="col" class="text-center">Kontrak</th>
+                                <th scope="col">Masa Kerja</th>
+                                <th scope="col" class="text-center">Akses</th>
+                                <th scope="col" class="text-center">Status</th>
+                                <th scope="col" class="text-center">Aksi</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -236,30 +247,50 @@ unset($_SESSION['flash']);
                                 <?php foreach ($employees as $emp): ?>
                                     <tr>
                                         <td>
-                                            <div class="font-bold text-primary"><?= e($emp['employee_number']) ?></div>
-                                            <div class="font-bold font-lg"><?= e($emp['full_name']) ?></div>
-                                            <small class="text-muted"><?= e($emp['email'] ?: '-') ?></small>
+                                            <div class="font-bold text-primary font-xs"><?= e($emp['employee_number']) ?></div>
+                                            <div class="font-bold font-sm"><?= e($emp['full_name']) ?></div>
+                                            <small class="text-muted font-xs"><?= e($emp['email'] ?: '-') ?></small>
                                         </td>
                                         <td>
-                                            <div><?= e($emp['nik'] ?: '-') ?></div>
+                                            <div class="font-xs font-monospace"><?= e($emp['nik'] ?: '-') ?></div>
                                             <small class="badge bg-soft-secondary text-secondary font-bold">
                                                 <?= $emp['gender'] === 'male' ? 'L' : 'P' ?>
                                             </small>
                                         </td>
-                                        <td class="font-bold"><?= e($emp['department_name'] ?: 'Umum') ?></td>
-                                        <td><?= e($emp['position']) ?></td>
+                                        <td class="font-bold font-sm"><?= e($emp['department_name'] ?: 'Umum') ?></td>
+                                        <td class="font-sm">
+                                            <div><?= e($emp['position']) ?></div>
+                                            <?php if (!empty($emp['license_number'])): ?>
+                                                <?php
+                                                $expDate = $emp['license_expiry_date'] ?? null;
+                                                $expBadge = 'bg-soft-success text-success';
+                                                $expText = $expDate ? 's/d ' . formatDate($expDate, 'd/m/Y') : 'Aktif';
+                                                if ($expDate) {
+                                                    $daysLeft = (int) floor((strtotime($expDate) - time()) / 86400);
+                                                    if ($daysLeft < 0) {
+                                                        $expBadge = 'bg-soft-danger text-danger';
+                                                        $expText = 'EXPIRED (' . formatDate($expDate, 'd/m/Y') . ')';
+                                                    } elseif ($daysLeft <= 90) {
+                                                        $expBadge = 'bg-soft-warning text-warning';
+                                                        $expText = 'Segera Habis (' . $daysLeft . ' hr)';
+                                                    }
+                                                }
+                                                ?>
+                                                <small class="badge <?= $expBadge ?> font-xs" style="white-space: normal; text-align: left;">STR/SIP: <?= e($emp['license_number']) ?> (<?= e($expText) ?>)</small>
+                                            <?php endif; ?>
+                                        </td>
                                         <td class="text-center font-bold">
                                             <span class="badge bg-light text-dark">
                                                 <?= strtoupper($emp['employment_type']) ?>
                                             </span>
                                         </td>
-                                        <td>
-                                            <div><?= e($emp['years_of_service']) ?> Tahun</div>
-                                            <small class="text-muted">Mulai: <?= date('d/m/Y', strtotime($emp['join_date'])) ?></small>
+                                        <td class="font-sm">
+                                            <div><?= e($emp['years_of_service']) ?> Thn</div>
+                                            <small class="text-muted font-xs"><?= e(formatDate($emp['join_date'] ?? null, 'd/m/Y')) ?></small>
                                         </td>
                                         <td class="text-center">
                                             <?php if ($emp['has_system_access']): ?>
-                                                <span class="badge bg-soft-info text-info font-bold"><i class="fa fa-key"></i> Ya (<?= e($emp['username']) ?>)</span>
+                                                <span class="badge bg-soft-info text-info font-bold"><?= e($emp['username']) ?></span>
                                             <?php else: ?>
                                                 <span class="badge bg-light text-muted">Tidak</span>
                                             <?php endif; ?>
@@ -272,14 +303,14 @@ unset($_SESSION['flash']);
                                             <?php endif; ?>
                                         </td>
                                         <td class="text-center">
-                                            <div style="display: flex; gap: 4px; justify-content: center;">
-                                                <a href="<?= url('hr/employees?action=edit&id=' . $emp['id']) ?>" class="btn btn-sm btn-info font-bold" style="padding: 4px 8px; font-size: 13px; text-decoration: none;" title="Edit data">
-                                                    ✏️ Edit
+                                            <div style="display: inline-flex; gap: 4px; justify-content: center;">
+                                                <a href="<?= url('hr/employees?action=edit&id=' . $emp['id']) ?>" class="btn btn-sm btn-info font-bold" style="padding: 4px 8px; font-size: 12px; text-decoration: none;" title="Edit data">
+                                                    Edit
                                                 </a>
                                                 <form action="<?= url('hr/employees/delete/' . $emp['id']) ?>" method="POST" style="display: inline;" onsubmit="return confirm('Apakah Anda yakin ingin menghapus data pegawai ini?');">
                                                     <?= CSRF::getField() ?>
-                                                    <button type="submit" class="btn btn-sm btn-danger font-bold" style="padding: 4px 8px; font-size: 13px; border: none;" title="Hapus data">
-                                                        🗑️ Hapus
+                                                    <button type="submit" class="btn btn-sm btn-danger font-bold" style="padding: 4px 8px; font-size: 12px; border: none;" title="Hapus data">
+                                                        Hapus
                                                     </button>
                                                 </form>
                                             </div>

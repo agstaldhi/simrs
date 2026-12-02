@@ -82,9 +82,10 @@ $filters = $data['filters'] ?? [];
                             </tr>
                         <?php else: ?>
                             <?php foreach ($stocks as $stock): ?>
-                                <?php 
-                                    $isExpired = strtotime($stock['expiry_date']) < time();
-                                    $isNearExpiry = !$isExpired && strtotime($stock['expiry_date']) < strtotime('+6 months');
+                                <?php
+                                    $expiryTs = !empty($stock['expiry_date']) ? strtotime((string) $stock['expiry_date']) : false;
+                                    $isExpired = $expiryTs !== false && $expiryTs < time();
+                                    $isNearExpiry = !$isExpired && $expiryTs !== false && $expiryTs < strtotime('+6 months');
                                 ?>
                                 <tr>
                                     <td class="font-bold text-highlight"><?= e($stock['medicine_code']) ?></td>
@@ -98,15 +99,15 @@ $filters = $data['filters'] ?? [];
                                     </td>
                                     <td class="font-bold text-muted"><?= e($stock['unit'] ?? 'pcs') ?></td>
                                     <td class="font-bold">
-                                        <?= date('d-m-Y', strtotime($stock['expiry_date'])) ?>
+                                        <?= e(formatDate($stock['expiry_date'] ?? null, 'd-m-Y')) ?>
                                     </td>
                                     <td class="text-center">
                                         <?php if ($isExpired): ?>
-                                            <span class="badge bg-danger text-white font-bold"><i class="fa fa-exclamation-circle"></i> Kadaluwarsa</span>
+                                            <span class="badge badge-danger">Kadaluwarsa</span>
                                         <?php elseif ($isNearExpiry): ?>
-                                            <span class="badge bg-warning text-white font-bold"><i class="fa fa-clock"></i> Hampir Kadaluwarsa</span>
+                                            <span class="badge badge-warning">Hampir Kadaluwarsa</span>
                                         <?php else: ?>
-                                            <span class="badge bg-soft-success text-success font-bold"><i class="fa fa-check-circle"></i> Aman</span>
+                                            <span class="badge badge-success">Aman</span>
                                         <?php endif; ?>
                                     </td>
                                 </tr>

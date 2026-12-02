@@ -40,11 +40,16 @@ class BpjsCrypt
             $key = substr($keyHash, 0, 32);
             $iv = substr($keyHash, 0, 16);
             
+            $decoded = base64_decode((string) $encryptedString, true);
+            if ($decoded === false) {
+                return false;
+            }
+
             $decrypted = openssl_decrypt(
-                base64_decode($encryptedString), 
-                'AES-256-CBC', 
-                $key, 
-                OPENSSL_RAW_DATA, 
+                $decoded,
+                'AES-256-CBC',
+                $key,
+                OPENSSL_RAW_DATA,
                 $iv
             );
 
@@ -52,7 +57,7 @@ class BpjsCrypt
                 return false;
             }
 
-            // Decompress using LZ-String
+            // Decompress using LZ-String (BPJS VClaim 2.0 uses decompressFromEncodedURIComponent)
             return self::lzDecompress($decrypted);
         } catch (Exception $e) {
             error_log("BPJS Decryption Error: " . $e->getMessage());
@@ -61,11 +66,8 @@ class BpjsCrypt
     }
 
     /**
-     * Pure PHP LZ-String Decompress implementation
-     * Based on standard LZ-String algorithm
-     * 
-     * @param string $compressed
-     * @return string
+     * Pure PHP LZ-String Decompress (URI-encoded 6-bit alphabet used by BPJS VClaim 2.0,
+     * with fallback to raw 16-bit LZ-String if non-URI characters are detected).
      */
     private static function lzDecompress($compressed)
     {
@@ -73,72 +75,74 @@ class BpjsCrypt
             return '';
         }
 
-        $dictionary = [];
-        $nextPower = 4;
+        $uriAlphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+-$';
+        $isUriEncoded = preg_match('/^[A-Za-z0-9+\-$ ]+$/', (string) $compressed) === 1;
+
+        if ($isUriEncoded) {
+            $input = str_replace(' ', '+', (string) $compressed);
+            $length = strlen($input);
+            $resetValue = 32;
+            $getNextValue = function ($index) use ($input, $uriAlphabet) {
+                $pos = strpos($uriAlphabet, $input[$index]);
+                return $pos === false ? 0 : $pos;
+            };
+        } else {
+            $chars = preg_split('//u', (string) $compressed, -1, PREG_SPLIT_NO_EMPTY);
+            if ($chars === false || empty($chars)) {
+                return '';
+            }
+            $length = count($chars);
+            $resetValue = 32768;
+            $getNextValue = function ($index) use ($chars) {
+                return self::utf8Ord($chars[$index]);
+            };
+        }
+
+        return self::lzCoreDecompress($length, $resetValue, $getNextValue);
+    }
+
+    private static function lzCoreDecompress($length, $resetValue, callable $getNextValue)
+    {
+        if ($length <= 0) {
+            return '';
+        }
+
+        $dictionary = [0 => 0, 1 => 1, 2 => 2];
         $enlargeIn = 4;
         $dictSize = 4;
         $numBits = 3;
-        $entry = "";
         $result = [];
 
-        $data_val = self::charCodeAt($compressed, 0);
-        $data_position = 32768;
-        $data_index = 1;
+        $dataVal = $getNextValue(0);
+        $dataPosition = $resetValue;
+        $dataIndex = 1;
 
-        for ($i = 0; $i < 3; $i++) {
-            $dictionary[$i] = $i;
-        }
-
-        $bits = 0;
-        $maxpower = 4;
-        $power = 1;
-        while ($power != $maxpower) {
-            $resb = $data_val & $data_position;
-            $data_position >>= 1;
-            if ($data_position == 0) {
-                $data_position = 32768;
-                $data_val = self::charCodeAt($compressed, $data_index++);
+        $readBits = function ($bitCount) use (&$dataVal, &$dataPosition, &$dataIndex, $length, $resetValue, $getNextValue) {
+            $bits = 0;
+            $maxpower = 1 << $bitCount;
+            $power = 1;
+            while ($power < $maxpower) {
+                $resb = $dataVal & $dataPosition;
+                $dataPosition >>= 1;
+                if ($dataPosition === 0) {
+                    $dataPosition = $resetValue;
+                    $dataVal = ($dataIndex < $length) ? $getNextValue($dataIndex++) : 0;
+                }
+                if ($resb > 0) {
+                    $bits |= $power;
+                }
+                $power <<= 1;
             }
-            $bits |= ($resb > 0 ? 1 : 0) * $power;
-            $power <<= 1;
-        }
+            return $bits;
+        };
 
-        $next = $bits;
-        switch ($next) {
-            case 0:
-                $bits = 0;
-                $maxpower = 256;
-                $power = 1;
-                while ($power != $maxpower) {
-                    $resb = $data_val & $data_position;
-                    $data_position >>= 1;
-                    if ($data_position == 0) {
-                        $data_position = 32768;
-                        $data_val = self::charCodeAt($compressed, $data_index++);
-                    }
-                    $bits |= ($resb > 0 ? 1 : 0) * $power;
-                    $power <<= 1;
-                }
-                $c = chr($bits);
-                break;
-            case 1:
-                $bits = 0;
-                $maxpower = 65536;
-                $power = 1;
-                while ($power != $maxpower) {
-                    $resb = $data_val & $data_position;
-                    $data_position >>= 1;
-                    if ($data_position == 0) {
-                        $data_position = 32768;
-                        $data_val = self::charCodeAt($compressed, $data_index++);
-                    }
-                    $bits |= ($resb > 0 ? 1 : 0) * $power;
-                    $power <<= 1;
-                }
-                $c = self::utf8Chr($bits);
-                break;
-            case 2:
-                return "";
+        $next = $readBits(2);
+        if ($next === 0) {
+            $c = self::utf8Chr($readBits(8));
+        } elseif ($next === 1) {
+            $c = self::utf8Chr($readBits(16));
+        } else {
+            return '';
         }
 
         $dictionary[3] = $c;
@@ -146,136 +150,73 @@ class BpjsCrypt
         $result[] = $c;
 
         while (true) {
-            if ($data_index > strlen($compressed) + 1) {
-                return "";
+            if ($dataIndex > $length + 1) {
+                return '';
             }
 
-            $bits = 0;
-            $maxpower = pow(2, $numBits);
-            $power = 1;
-            while ($power != $maxpower) {
-                $resb = $data_val & $data_position;
-                $data_position >>= 1;
-                if ($data_position == 0) {
-                    $data_position = 32768;
-                    $data_val = self::charCodeAt($compressed, $data_index++);
-                }
-                $bits |= ($resb > 0 ? 1 : 0) * $power;
-                $power <<= 1;
+            $c = $readBits($numBits);
+            if ($c === 0) {
+                $dictionary[$dictSize++] = self::utf8Chr($readBits(8));
+                $c = $dictSize - 1;
+                $enlargeIn--;
+            } elseif ($c === 1) {
+                $dictionary[$dictSize++] = self::utf8Chr($readBits(16));
+                $c = $dictSize - 1;
+                $enlargeIn--;
+            } elseif ($c === 2) {
+                return implode('', $result);
             }
 
-            $c = $bits;
-            switch ($c) {
-                case 0:
-                    $bits = 0;
-                    $maxpower = 256;
-                    $power = 1;
-                    while ($power != $maxpower) {
-                        $resb = $data_val & $data_position;
-                        $data_position >>= 1;
-                        if ($data_position == 0) {
-                            $data_position = 32768;
-                            $data_val = self::charCodeAt($compressed, $data_index++);
-                        }
-                        $bits |= ($resb > 0 ? 1 : 0) * $power;
-                        $power <<= 1;
-                    }
-                    $dictionary[$dictSize++] = chr($bits);
-                    $c = $dictSize - 1;
-                    $enlargeIn--;
-                    break;
-                case 1:
-                    $bits = 0;
-                    $maxpower = 65536;
-                    $power = 1;
-                    while ($power != $maxpower) {
-                        $resb = $data_val & $data_position;
-                        $data_position >>= 1;
-                        if ($data_position == 0) {
-                            $data_position = 32768;
-                            $data_val = self::charCodeAt($compressed, $data_index++);
-                        }
-                        $bits |= ($resb > 0 ? 1 : 0) * $power;
-                        $power <<= 1;
-                    }
-                    $dictionary[$dictSize++] = self::utf8Chr($bits);
-                    $c = $dictSize - 1;
-                    $enlargeIn--;
-                    break;
-                case 2:
-                    return implode("", $result);
-            }
-
-            if ($enlargeIn == 0) {
-                $enlargeIn = pow(2, $numBits);
+            if ($enlargeIn === 0) {
+                $enlargeIn = 1 << $numBits;
                 $numBits++;
             }
 
             if (isset($dictionary[$c])) {
                 $entry = $dictionary[$c];
+            } elseif ($c === $dictSize) {
+                $entry = $w . mb_substr($w, 0, 1, 'UTF-8');
             } else {
-                if ($c === $dictSize) {
-                    $entry = $w . self::utf8CharAt($w, 0);
-                } else {
-                    return null;
-                }
+                return '';
             }
-            $result[] = $entry;
 
-            $dictionary[$dictSize++] = $w . self::utf8CharAt($entry, 0);
+            $result[] = $entry;
+            $dictionary[$dictSize++] = $w . mb_substr($entry, 0, 1, 'UTF-8');
             $enlargeIn--;
             $w = $entry;
 
-            if ($enlargeIn == 0) {
-                $enlargeIn = pow(2, $numBits);
+            if ($enlargeIn === 0) {
+                $enlargeIn = 1 << $numBits;
                 $numBits++;
             }
         }
     }
 
-    /**
-     * Helper to get charCodeAt (UTF-8 safe)
-     */
-    private static function charCodeAt($str, $index)
+    private static function utf8Ord($char)
     {
-        $char = mb_substr($str, $index, 1, 'UTF-8');
-        if ($char === '') return 0;
-        
-        $c = ord($char[0]);
-        if ($c < 128) {
-            return $c;
+        if (function_exists('mb_ord')) {
+            $ord = mb_ord($char, 'UTF-8');
+            return $ord === false ? 0 : $ord;
         }
-        if ($c < 224) {
-            return (($c - 192) << 6) + ord($char[1]) - 128;
-        }
-        if ($c < 240) {
-            return (($c - 224) << 12) + ((ord($char[1]) - 128) << 6) + ord($char[2]) - 128;
-        }
-        return (($c - 240) << 18) + ((ord($char[1]) - 128) << 12) + ((ord($char[2]) - 128) << 6) + ord($char[3]) - 128;
+        return ord($char[0] ?? "\0");
     }
 
-    /**
-     * Helper to convert character code to UTF-8 character
-     */
     private static function utf8Chr($code)
     {
+        $code = max(0, min(0x10FFFF, (int) $code));
+        if (function_exists('mb_chr')) {
+            $ch = mb_chr($code, 'UTF-8');
+            return $ch === false ? '' : $ch;
+        }
         if ($code < 128) {
             return chr($code);
         }
         if ($code < 2048) {
-            return chr(192 + (($code - ($code % 64)) / 64)) . chr(128 + ($code % 64));
+            return chr(192 + intdiv($code, 64)) . chr(128 + ($code % 64));
         }
         if ($code < 65536) {
-            return chr(224 + (($code - ($code % 4096)) / 4096)) . chr(128 + ((($code % 4096) - ($code % 64)) / 64)) . chr(128 + ($code % 64));
+            return chr(224 + intdiv($code, 4096)) . chr(128 + (intdiv($code, 64) % 64)) . chr(128 + ($code % 64));
         }
-        return chr(240 + (($code - ($code % 262144)) / 262144)) . chr(128 + ((($code % 262144) - ($code % 4096)) / 4096)) . chr(128 + ((($code % 4096) - ($code % 64)) / 64)) . chr(128 + ($code % 64));
-    }
-
-    /**
-     * Helper to get charAt (UTF-8 safe)
-     */
-    private static function utf8CharAt($str, $index)
-    {
-        return mb_substr($str, $index, 1, 'UTF-8');
+        return chr(240 + intdiv($code, 262144)) . chr(128 + (intdiv($code, 4096) % 64)) . chr(128 + (intdiv($code, 64) % 64)) . chr(128 + ($code % 64));
     }
 }

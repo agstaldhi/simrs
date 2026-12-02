@@ -1,16 +1,8 @@
-<?php
-/**
- * Verify Backup Download View
- * Prompts user for password before letting them download database backups.
- */
-?>
-
 <div class="verify-container mt-5" style="max-width: 500px; margin: 0 auto;">
-    <!-- Card Panel -->
     <div class="card shadow" style="border-top: 4px solid #fa5252; border-radius: 8px; overflow: hidden;">
         <div class="card-header bg-light" style="padding: 20px 24px; border-bottom: 1px solid #e9ecef;">
             <h1 class="font-lg font-bold mb-0" style="display: flex; align-items: center; gap: 10px; margin: 0; color: #fa5252;">
-                🔒 Verifikasi Keamanan Tambahan
+                Verifikasi Keamanan Tambahan
             </h1>
         </div>
         <div class="card-body" style="padding: 28px 24px;">
@@ -26,9 +18,10 @@
             </div>
 
             <!-- Flash messages -->
-            <?php if (Session::hasFlash('error')): ?>
+            <?php $verifyFlash = Session::getFlash(); ?>
+            <?php if (!empty($verifyFlash) && ($verifyFlash['type'] ?? '') === 'error'): ?>
                 <div class="alert alert-danger mb-4" style="background-color: #fff5f5; border: 1px solid #ffc9c9; color: #fa5252; padding: 12px; border-radius: 6px; font-size: 14px;">
-                    <?= Session::getFlash('error') ?>
+                    <?= e($verifyFlash['message'] ?? '') ?>
                 </div>
             <?php endif; ?>
 

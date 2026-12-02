@@ -152,12 +152,12 @@ class ValidatorTest extends TestCase
 
     public function testInRule()
     {
-        $rules = ['gender' => 'in:L,P'];
+        $rules = ['gender' => 'in:male,female'];
         
         $errors = Validator::validate(['gender' => 'X'], $rules);
         $this->assertArrayHasKey('gender', $errors);
         
-        $errors = Validator::validate(['gender' => 'L'], $rules);
+        $errors = Validator::validate(['gender' => 'male'], $rules);
         $this->assertEmpty($errors);
     }
 

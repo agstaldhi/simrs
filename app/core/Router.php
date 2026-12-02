@@ -1,123 +1,72 @@
 <?php
 
 /**
- * Router Class
- * 
- * Handles URL routing with support for middleware
+ * URL Router with route groups, parameter binding, and middleware execution.
  */
-
 class Router
 {
     protected $routes = [];
     protected $middlewares = [];
     protected $groupStack = [];
 
-    /**
-     * Add GET route
-     * 
-     * @param string $path Route path
-     * @param string|callable $handler Controller@method or callable
-     * @return Route
-     */
     public function get($path, $handler)
     {
         return $this->addRoute('GET', $path, $handler);
     }
 
-    /**
-     * Add POST route
-     * 
-     * @param string $path Route path
-     * @param string|callable $handler Controller@method or callable
-     * @return Route
-     */
     public function post($path, $handler)
     {
         return $this->addRoute('POST', $path, $handler);
     }
 
-    /**
-     * Add PUT route
-     * 
-     * @param string $path Route path
-     * @param string|callable $handler Controller@method or callable
-     * @return Route
-     */
     public function put($path, $handler)
     {
         return $this->addRoute('PUT', $path, $handler);
     }
 
-    /**
-     * Add DELETE route
-     * 
-     * @param string $path Route path
-     * @param string|callable $handler Controller@method or callable
-     * @return Route
-     */
     public function delete($path, $handler)
     {
         return $this->addRoute('DELETE', $path, $handler);
     }
 
-    /**
-     * Add route for any method
-     * 
-     * @param string $path Route path
-     * @param string|callable $handler Controller@method or callable
-     * @return Route
-     */
     public function any($path, $handler)
     {
         return $this->addRoute(['GET', 'POST', 'PUT', 'DELETE'], $path, $handler);
     }
 
-    /**
-     * Add route
-     * 
-     * @param string|array $method HTTP method(s)
-     * @param string $path Route path
-     * @param string|callable $handler Handler
-     * @return Route
-     */
     protected function addRoute($method, $path, $handler)
     {
         $methods = is_array($method) ? $method : [$method];
 
-        // Apply group prefix if exists
-        if (!empty($this->groupStack)) {
-            $group = end($this->groupStack);
-            if (isset($group['prefix'])) {
-                $path = $group['prefix'] . $path;
+        $prefix = '';
+        $middlewares = [];
+        foreach ($this->groupStack as $group) {
+            if (!empty($group['prefix'])) {
+                $prefix .= '/' . trim($group['prefix'], '/');
             }
+            if (!empty($group['middleware'])) {
+                $middlewares = array_merge($middlewares, (array) $group['middleware']);
+            }
+        }
+
+        if ($prefix !== '') {
+            $path = $prefix . '/' . ltrim($path, '/');
+            $path = $path === '/' ? '/' : rtrim($path, '/');
         }
 
         $route = [
             'methods' => $methods,
             'path' => $path,
             'handler' => $handler,
-            'middleware' => []
+            'middleware' => $middlewares
         ];
 
-        // Apply group middleware
-        if (!empty($this->groupStack)) {
-            $group = end($this->groupStack);
-            if (isset($group['middleware'])) {
-                $route['middleware'] = array_merge($route['middleware'], (array)$group['middleware']);
-            }
-        }
-
         $this->routes[] = $route;
+        $routeIndex = count($this->routes) - 1;
 
-        return new Route($route, $this);
+        return new Route($this, $routeIndex);
     }
 
-    /**
-     * Create route group
-     * 
-     * @param array $attributes Group attributes (prefix, middleware)
-     * @param callable $callback Callback function
-     */
     public function group($attributes, $callback)
     {
         $this->groupStack[] = $attributes;
@@ -125,90 +74,70 @@ class Router
         array_pop($this->groupStack);
     }
 
-    /**
-     * Add middleware to last route
-     * 
-     * @param string|array $middleware Middleware name(s)
-     * @return $this
-     */
-    public function middleware($middleware)
+    public function middleware($middleware, $routeIndex = null)
     {
         if (!empty($this->routes)) {
-            $lastIndex = count($this->routes) - 1;
-            $this->routes[$lastIndex]['middleware'] = array_merge(
-                $this->routes[$lastIndex]['middleware'],
-                (array)$middleware
-            );
+            $targetIndex = $routeIndex !== null ? (int) $routeIndex : (count($this->routes) - 1);
+            if (isset($this->routes[$targetIndex])) {
+                $this->routes[$targetIndex]['middleware'] = array_merge(
+                    $this->routes[$targetIndex]['middleware'],
+                    (array) $middleware
+                );
+            }
         }
         return $this;
     }
 
-    /**
-     * Dispatch request to matching route
-     * 
-     * @param string $method HTTP method
-     * @param string $uri Request URI
-     */
     public function dispatch($method, $uri)
     {
-        // Remove query string
         if (($pos = strpos($uri, '?')) !== false) {
             $uri = substr($uri, 0, $pos);
         }
 
-        // Clean URI
         $uri = '/' . trim($uri, '/');
 
         foreach ($this->routes as $route) {
-            if (!in_array($method, $route['methods'])) {
+            if (!in_array($method, $route['methods'], true)) {
                 continue;
             }
 
-            // Check if route matches
             $pattern = $this->convertRouteToRegex($route['path']);
 
             if (preg_match($pattern, $uri, $matches)) {
-                // Remove full match
                 array_shift($matches);
+                // Strip named keys so PHP 8+ receives positional arguments cleanly
+                $params = array_values(array_filter($matches, 'is_int', ARRAY_FILTER_USE_KEY));
 
-                // Run middleware
                 foreach ($route['middleware'] as $middleware) {
                     $this->runMiddleware($middleware);
                 }
 
-                // Execute handler
-                $this->executeHandler($route['handler'], $matches);
+                $this->executeHandler($route['handler'], $params);
                 return;
             }
         }
 
-        // No route found
         $this->show404();
     }
 
-    /**
-     * Convert route path to regex pattern
-     * 
-     * @param string $route Route path
-     * @return string Regex pattern
-     */
     protected function convertRouteToRegex($route)
     {
-        // Replace {param} with named capture groups
-        $pattern = preg_replace('/\{([a-zA-Z_][a-zA-Z0-9_]*)\}/', '(?P<$1>[^/]+)', $route);
+        $parts = preg_split('/(\{[a-zA-Z_][a-zA-Z0-9_]*\})/', $route, -1, PREG_SPLIT_DELIM_CAPTURE);
+        $regex = '';
+        foreach ($parts as $part) {
+            if ($part === '') {
+                continue;
+            }
+            if (preg_match('/^\{([a-zA-Z_][a-zA-Z0-9_]*)\}$/', $part)) {
+                $regex .= '([^/]+)';
+            } else {
+                $regex .= preg_quote($part, '#');
+            }
+        }
 
-        // Escape forward slashes
-        $pattern = str_replace('/', '\/', $pattern);
-
-        return '/^' . $pattern . '$/';
+        return '#^' . $regex . '$#';
     }
 
-    /**
-     * Execute route handler
-     * 
-     * @param string|callable $handler Handler
-     * @param array $params Route parameters
-     */
     protected function executeHandler($handler, $params = [])
     {
         if (is_callable($handler)) {
@@ -217,8 +146,7 @@ class Router
             list($controller, $method) = explode('@', $handler);
 
             $controllerClass = $controller . 'Controller';
-            // Konversi PascalCase ke snake_case untuk nama folder
-            // Contoh: MedicalRecord -> medical_record, Hr -> hr
+            // Konversi PascalCase ke snake_case untuk folder modul (mis. MedicalRecord -> medical_record)
             $moduleName = strtolower(preg_replace('/([A-Z])/', '_$1', lcfirst($controller)));
             $controllerFile = __DIR__ . '/../modules/' . $moduleName . '/' . $controllerClass . '.php';
 
@@ -227,6 +155,10 @@ class Router
                 $instance = new $controllerClass();
 
                 if (method_exists($instance, $method)) {
+                    $refMethod = new ReflectionMethod($instance, $method);
+                    if (!$refMethod->isPublic()) {
+                        throw new Exception("Method {$method} in {$controllerClass} is not public");
+                    }
                     call_user_func_array([$instance, $method], $params);
                 } else {
                     throw new Exception("Method {$method} not found in {$controllerClass}");
@@ -237,11 +169,6 @@ class Router
         }
     }
 
-    /**
-     * Run middleware
-     * 
-     * @param string $middleware Middleware name
-     */
     protected function runMiddleware($middleware)
     {
         $middlewareClass = ucfirst($middleware) . 'Middleware';
@@ -256,9 +183,6 @@ class Router
         }
     }
 
-    /**
-     * Show 404 page
-     */
     protected function show404()
     {
         http_response_code(404);
@@ -267,30 +191,20 @@ class Router
     }
 }
 
-/**
- * Route Class
- * Helper class for fluent route definition
- */
 class Route
 {
-    protected $route;
     protected $router;
+    protected $routeIndex;
 
-    public function __construct($route, $router)
+    public function __construct($router, $routeIndex)
     {
-        $this->route = $route;
         $this->router = $router;
+        $this->routeIndex = $routeIndex;
     }
 
-    /**
-     * Add middleware to this route
-     * 
-     * @param string|array $middleware Middleware name(s)
-     * @return $this
-     */
     public function middleware($middleware)
     {
-        $this->router->middleware($middleware);
+        $this->router->middleware($middleware, $this->routeIndex);
         return $this;
     }
 }

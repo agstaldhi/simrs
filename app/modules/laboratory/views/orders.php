@@ -85,7 +85,7 @@ $filters = $data['filters'] ?? [];
                                 <tr>
                                     <td>
                                         <div class="font-bold text-primary"><?= e($order['order_number']) ?></div>
-                                        <small class="text-muted"><?= date('d/m/Y H:i', strtotime($order['order_date'])) ?></small>
+                                        <small class="text-muted"><?= e(formatDatetime($order['order_date'] ?? null, 'd/m/Y H:i')) ?></small>
                                     </td>
                                     <td>
                                         <div class="font-bold"><?= e($order['visit_number']) ?></div>

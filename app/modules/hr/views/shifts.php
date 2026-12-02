@@ -19,11 +19,11 @@ unset($_SESSION['flash']);
         <div class="page-action" style="display: flex; gap: 8px;">
             <?php if ($action === 'list'): ?>
                 <a href="<?= url('hr/shifts?action=add') ?>" class="btn btn-primary font-bold font-md">
-                    ➕ Jadwalkan Shift Baru
+                    + Jadwalkan Shift Baru
                 </a>
             <?php else: ?>
                 <a href="<?= url('hr/shifts') ?>" class="btn btn-outline-secondary font-bold font-md">
-                    ◀️ Kembali ke Daftar
+                    &laquo; Kembali ke Daftar
                 </a>
             <?php endif; ?>
             <a href="<?= url('hr/attendance') ?>" class="btn btn-outline-primary font-bold font-md">
@@ -43,7 +43,7 @@ unset($_SESSION['flash']);
     <?php if ($action === 'add'): ?>
         <div class="card accessible-card border-primary mt-4 mb-4" style="max-width: 600px;">
             <div class="card-header bg-primary text-white">
-                <h2 class="card-title font-lg text-white mb-0">📅 Jadwalkan Dinas Kerja Baru</h2>
+                <h2 class="card-title font-lg text-white mb-0">Jadwalkan Dinas Kerja Baru</h2>
             </div>
             <div class="card-body">
                 <form action="<?= url('hr/shifts/store') ?>" method="POST">
@@ -65,7 +65,7 @@ unset($_SESSION['flash']);
                             <option value="">-- Pilih Shift --</option>
                             <?php foreach ($shiftTypes as $st): ?>
                                 <option value="<?= $st['id'] ?>">
-                                    <?= e($st['name']) ?> (<?= date('H:i', strtotime($st['start_time'])) ?> - <?= date('H:i', strtotime($st['end_time'])) ?>)
+                                    <?= e($st['name']) ?> (<?= e(formatDatetime($st['start_time'] ?? null, 'H:i')) ?> - <?= e(formatDatetime($st['end_time'] ?? null, 'H:i')) ?>)
                                 </option>
                             <?php endforeach; ?>
                         </select>
@@ -83,7 +83,7 @@ unset($_SESSION['flash']);
 
                     <div class="form-actions mt-4 pt-3 border-top" style="display: flex; gap: 8px;">
                         <button type="submit" class="btn btn-primary font-bold font-md py-2 px-4">
-                            💾 Simpan Jadwal
+                            Simpan Jadwal
                         </button>
                         <a href="<?= url('hr/shifts') ?>" class="btn btn-outline-secondary font-bold font-md py-2 px-4" style="text-decoration: none;">
                             Batal
@@ -122,8 +122,8 @@ unset($_SESSION['flash']);
                                 <?php foreach ($shifts as $sh): ?>
                                     <tr>
                                         <td class="font-bold text-dark">
-                                            <?= date('d/m/Y', strtotime($sh['shift_date'])) ?>
-                                            <small class="text-muted d-block"><?= date('l', strtotime($sh['shift_date'])) ?></small>
+                                            <?= e(formatDate($sh['shift_date'] ?? null, 'd/m/Y')) ?>
+                                            <small class="text-muted d-block"><?= !empty($sh['shift_date']) ? e(dayNameId(date('l', strtotime((string) $sh['shift_date'])))) : '-' ?></small>
                                         </td>
                                         <td>
                                             <div class="font-bold"><?= e($sh['employee_name']) ?></div>
@@ -136,7 +136,7 @@ unset($_SESSION['flash']);
                                             </span>
                                         </td>
                                         <td class="text-center font-bold text-dark">
-                                            <?= date('H:i', strtotime($sh['start_time'])) ?> - <?= date('H:i', strtotime($sh['end_time'])) ?> WIB
+                                            <?= e(formatDatetime($sh['start_time'] ?? null, 'H:i')) ?> - <?= e(formatDatetime($sh['end_time'] ?? null, 'H:i')) ?> WIB
                                         </td>
                                         <td class="text-center">
                                             <?php if ($sh['status'] === 'completed'): ?>
@@ -151,7 +151,7 @@ unset($_SESSION['flash']);
                                             <form action="<?= url('hr/shifts/delete/' . $sh['id']) ?>" method="POST" style="display: inline;" onsubmit="return confirm('Apakah Anda yakin ingin menghapus jadwal roster shift ini?');">
                                                 <?= CSRF::getField() ?>
                                                 <button type="submit" class="btn btn-sm btn-danger font-bold" style="padding: 4px 8px; font-size: 13px; border: none;" title="Hapus jadwal">
-                                                    🗑️ Hapus
+                                                    Hapus
                                                 </button>
                                             </form>
                                         </td>

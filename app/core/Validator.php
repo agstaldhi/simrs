@@ -1,21 +1,7 @@
 <?php
 
-/**
- * Validator Class
- * 
- * Handles input validation
- */
-
 class Validator
 {
-
-    /**
-     * Validate data against rules
-     * 
-     * @param array $data Data to validate
-     * @param array $rules Validation rules
-     * @return array Errors (empty if valid)
-     */
     public static function validate($data, $rules)
     {
         $errors = [];
@@ -27,7 +13,6 @@ class Validator
             foreach ($ruleList as $rule) {
                 $params = [];
 
-                // Check if rule has parameters
                 if (strpos($rule, ':') !== false) {
                     list($rule, $paramString) = explode(':', $rule, 2);
                     $params = explode(',', $paramString);
@@ -40,7 +25,7 @@ class Validator
 
                     if ($result !== true) {
                         $errors[$field] = $result;
-                        break; // Stop on first error for this field
+                        break;
                     }
                 }
             }
@@ -49,152 +34,140 @@ class Validator
         return $errors;
     }
 
-    /**
-     * Validate required field
-     */
+    protected static function hasValue($value)
+    {
+        if (is_array($value)) {
+            return !empty($value);
+        }
+        return $value !== null && trim((string) $value) !== '';
+    }
+
     protected static function validateRequired($field, $value, $params, $data)
     {
-        if (empty($value) && $value !== '0') {
+        if (!self::hasValue($value)) {
             return self::getErrorMessage($field, 'required');
         }
         return true;
     }
 
-    /**
-     * Validate email
-     */
     protected static function validateEmail($field, $value, $params, $data)
     {
-        if (!empty($value) && !filter_var($value, FILTER_VALIDATE_EMAIL)) {
+        if (self::hasValue($value) && (is_array($value) || !filter_var($value, FILTER_VALIDATE_EMAIL))) {
             return self::getErrorMessage($field, 'email');
         }
         return true;
     }
 
-    /**
-     * Validate minimum length
-     */
     protected static function validateMin($field, $value, $params, $data)
     {
-        $min = $params[0] ?? 0;
-        if (!empty($value) && strlen($value) < $min) {
-            return str_replace(':min', $min, self::getErrorMessage($field, 'min'));
+        $min = (int) ($params[0] ?? 0);
+        if (self::hasValue($value)) {
+            if (is_array($value)) {
+                return self::getErrorMessage($field, 'min');
+            }
+            $len = function_exists('mb_strlen') ? mb_strlen((string) $value, 'UTF-8') : strlen((string) $value);
+            if ($len < $min) {
+                return str_replace(':min', (string) $min, self::getErrorMessage($field, 'min'));
+            }
         }
         return true;
     }
 
-    /**
-     * Validate maximum length
-     */
     protected static function validateMax($field, $value, $params, $data)
     {
-        $max = $params[0] ?? 0;
-        if (!empty($value) && strlen($value) > $max) {
-            return str_replace(':max', $max, self::getErrorMessage($field, 'max'));
+        $max = (int) ($params[0] ?? 0);
+        if (self::hasValue($value)) {
+            if (is_array($value)) {
+                return self::getErrorMessage($field, 'max');
+            }
+            $len = function_exists('mb_strlen') ? mb_strlen((string) $value, 'UTF-8') : strlen((string) $value);
+            if ($len > $max) {
+                return str_replace(':max', (string) $max, self::getErrorMessage($field, 'max'));
+            }
         }
         return true;
     }
 
-    /**
-     * Validate numeric
-     */
     protected static function validateNumeric($field, $value, $params, $data)
     {
-        if (!empty($value) && !is_numeric($value)) {
+        if (self::hasValue($value) && (is_array($value) || !is_numeric($value))) {
             return self::getErrorMessage($field, 'numeric');
         }
         return true;
     }
 
-    /**
-     * Validate integer
-     */
     protected static function validateInteger($field, $value, $params, $data)
     {
-        if (!empty($value) && !filter_var($value, FILTER_VALIDATE_INT)) {
+        if (self::hasValue($value) && (is_array($value) || filter_var($value, FILTER_VALIDATE_INT) === false)) {
             return self::getErrorMessage($field, 'integer');
         }
         return true;
     }
 
-    /**
-     * Validate alpha (letters only)
-     */
     protected static function validateAlpha($field, $value, $params, $data)
     {
-        if (!empty($value) && !preg_match('/^[a-zA-Z\s]+$/', $value)) {
+        if (self::hasValue($value) && (is_array($value) || !preg_match('/^[a-zA-Z\s]+$/', (string) $value))) {
             return self::getErrorMessage($field, 'alpha');
         }
         return true;
     }
 
-    /**
-     * Validate alphanumeric
-     */
     protected static function validateAlphanumeric($field, $value, $params, $data)
     {
-        if (!empty($value) && !preg_match('/^[a-zA-Z0-9\s]+$/', $value)) {
+        if (self::hasValue($value) && (is_array($value) || !preg_match('/^[a-zA-Z0-9\s]+$/', (string) $value))) {
             return self::getErrorMessage($field, 'alphanumeric');
         }
         return true;
     }
 
-    /**
-     * Validate date
-     */
     protected static function validateDate($field, $value, $params, $data)
     {
-        if (!empty($value)) {
+        if (self::hasValue($value)) {
+            if (is_array($value)) {
+                return self::getErrorMessage($field, 'date');
+            }
             $format = $params[0] ?? 'Y-m-d';
-            $d = DateTime::createFromFormat($format, $value);
-            if (!$d || $d->format($format) !== $value) {
+            $d = DateTime::createFromFormat($format, (string) $value);
+            if (!$d || $d->format($format) !== (string) $value) {
                 return self::getErrorMessage($field, 'date');
             }
         }
         return true;
     }
 
-    /**
-     * Validate URL
-     */
     protected static function validateUrl($field, $value, $params, $data)
     {
-        if (!empty($value) && !filter_var($value, FILTER_VALIDATE_URL)) {
+        if (self::hasValue($value) && (is_array($value) || !filter_var($value, FILTER_VALIDATE_URL))) {
             return self::getErrorMessage($field, 'url');
         }
         return true;
     }
 
-    /**
-     * Validate matches another field
-     */
     protected static function validateMatches($field, $value, $params, $data)
     {
         $matchField = $params[0] ?? null;
-        if (!empty($value) && $value !== ($data[$matchField] ?? null)) {
-            return str_replace(':field', $matchField, self::getErrorMessage($field, 'matches'));
+        if (self::hasValue($value) && $value !== ($data[$matchField] ?? null)) {
+            $msg = str_replace(':other', self::formatFieldName((string) $matchField), 'Field :field harus sama dengan :other');
+            return str_replace(':field', self::formatFieldName($field), $msg);
         }
         return true;
     }
 
-    /**
-     * Validate unique in database
-     */
     protected static function validateUnique($field, $value, $params, $data)
     {
-        if (empty($value)) {
+        if (!self::hasValue($value)) {
             return true;
         }
 
-        $table = $params[0] ?? null;
-        $column = $params[1] ?? $field;
+        $table = preg_replace('/[^a-zA-Z0-9_]/', '', (string) ($params[0] ?? ''));
+        $column = preg_replace('/[^a-zA-Z0-9_]/', '', (string) ($params[1] ?? $field));
         $exceptId = $params[2] ?? null;
 
-        if (!$table) {
+        if ($table === '' || $column === '') {
             return true;
         }
 
-        $query = "SELECT COUNT(*) as count FROM {$table} WHERE {$column} = ?";
+        $query = "SELECT COUNT(*) as count FROM `{$table}` WHERE `{$column}` = ?";
         $queryParams = [$value];
 
         if ($exceptId) {
@@ -211,23 +184,20 @@ class Validator
         return true;
     }
 
-    /**
-     * Validate exists in database
-     */
     protected static function validateExists($field, $value, $params, $data)
     {
-        if (empty($value)) {
+        if (!self::hasValue($value)) {
             return true;
         }
 
-        $table = $params[0] ?? null;
-        $column = $params[1] ?? $field;
+        $table = preg_replace('/[^a-zA-Z0-9_]/', '', (string) ($params[0] ?? ''));
+        $column = preg_replace('/[^a-zA-Z0-9_]/', '', (string) ($params[1] ?? $field));
 
-        if (!$table) {
+        if ($table === '' || $column === '') {
             return true;
         }
 
-        $query = "SELECT COUNT(*) as count FROM {$table} WHERE {$column} = ?";
+        $query = "SELECT COUNT(*) as count FROM `{$table}` WHERE `{$column}` = ?";
         $result = Database::fetchOne($query, [$value]);
 
         if ($result['count'] == 0) {
@@ -237,46 +207,30 @@ class Validator
         return true;
     }
 
-    /**
-     * Validate in list
-     */
     protected static function validateIn($field, $value, $params, $data)
     {
-        if (!empty($value) && !in_array($value, $params)) {
+        if (self::hasValue($value) && (is_array($value) || !in_array((string) $value, $params, true))) {
             return self::getErrorMessage($field, 'in');
         }
         return true;
     }
 
-    /**
-     * Validate phone number (Indonesian format)
-     */
     protected static function validatePhone($field, $value, $params, $data)
     {
-        if (!empty($value) && !preg_match('/^(\+62|62|0)[0-9]{9,12}$/', $value)) {
+        if (self::hasValue($value) && (is_array($value) || !preg_match('/^(\+62|62|0)[0-9]{9,12}$/', (string) $value))) {
             return self::getErrorMessage($field, 'phone');
         }
         return true;
     }
 
-    /**
-     * Validate NIK (Indonesian ID number)
-     */
     protected static function validateNik($field, $value, $params, $data)
     {
-        if (!empty($value) && !preg_match('/^[0-9]{16}$/', $value)) {
+        if (self::hasValue($value) && (is_array($value) || !preg_match('/^[0-9]{16}$/', (string) $value))) {
             return self::getErrorMessage($field, 'nik');
         }
         return true;
     }
 
-    /**
-     * Get error message
-     * 
-     * @param string $field Field name
-     * @param string $rule Rule name
-     * @return string
-     */
     protected static function getErrorMessage($field, $rule)
     {
         $messages = [
@@ -302,35 +256,16 @@ class Validator
         return str_replace(':field', self::formatFieldName($field), $message);
     }
 
-    /**
-     * Format field name for display
-     * 
-     * @param string $field Field name
-     * @return string
-     */
     protected static function formatFieldName($field)
     {
-        // Convert snake_case to Title Case
         return ucwords(str_replace('_', ' ', $field));
     }
 
-    /**
-     * Check if validation passed
-     * 
-     * @param array $errors Validation errors
-     * @return bool
-     */
     public static function passed($errors)
     {
         return empty($errors);
     }
 
-    /**
-     * Check if validation failed
-     * 
-     * @param array $errors Validation errors
-     * @return bool
-     */
     public static function failed($errors)
     {
         return !empty($errors);

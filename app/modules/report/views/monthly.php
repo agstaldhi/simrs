@@ -38,34 +38,33 @@ foreach ($monthlyStats as $stat) {
         </div>
     </div>
 
-    <!-- Summary KPI Cards -->
     <div class="stats-grid mt-4">
         <div class="stat-card">
-            <div class="stat-icon bg-soft-primary text-primary">👥</div>
+            <div class="stat-icon bg-soft-primary text-primary"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></div>
             <div class="stat-details">
                 <span class="stat-label font-md text-muted">Total Kunjungan</span>
-                <span class="stat-number font-xl font-bold"><?= number_format($totalVisits) ?> Pasien</span>
+                <span class="stat-number font-xl font-bold"><?= number_format((float) ($totalVisits ?? 0)) ?> Pasien</span>
             </div>
         </div>
         <div class="stat-card">
-            <div class="stat-icon bg-soft-success text-success">🚶</div>
+            <div class="stat-icon bg-soft-success text-success"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></div>
             <div class="stat-details">
                 <span class="stat-label font-md text-muted">Rawat Jalan (Poli)</span>
-                <span class="stat-number font-xl font-bold"><?= number_format($totalOutpatient) ?> Pasien</span>
+                <span class="stat-number font-xl font-bold"><?= number_format((float) ($totalOutpatient ?? 0)) ?> Pasien</span>
             </div>
         </div>
         <div class="stat-card">
-            <div class="stat-icon bg-soft-warning text-warning">🏥</div>
+            <div class="stat-icon bg-soft-warning text-warning"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 4v16"/><path d="M2 8h18a2 2 0 0 1 2 2v10"/><path d="M2 17h20"/><path d="M6 8v9"/></svg></div>
             <div class="stat-details">
                 <span class="stat-label font-md text-muted">Rawat Inap</span>
-                <span class="stat-number font-xl font-bold"><?= number_format($totalInpatient) ?> Pasien</span>
+                <span class="stat-number font-xl font-bold"><?= number_format((float) ($totalInpatient ?? 0)) ?> Pasien</span>
             </div>
         </div>
         <div class="stat-card">
-            <div class="stat-icon bg-soft-danger text-danger">🚨</div>
+            <div class="stat-icon bg-soft-danger text-danger"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg></div>
             <div class="stat-details">
                 <span class="stat-label font-md text-muted">IGD (Gawat Darurat)</span>
-                <span class="stat-number font-xl font-bold"><?= number_format($totalEmergency) ?> Pasien</span>
+                <span class="stat-number font-xl font-bold"><?= number_format((float) ($totalEmergency ?? 0)) ?> Pasien</span>
             </div>
         </div>
     </div>
@@ -116,11 +115,11 @@ foreach ($monthlyStats as $stat) {
                         <?php foreach ($monthlyStats as $monthNum => $stat): ?>
                             <tr>
                                 <td class="font-bold"><?= e($stat['month_name']) ?></td>
-                                <td class="text-center font-bold text-success"><?= number_format($stat['outpatient']) ?> Pasien</td>
-                                <td class="text-center font-bold text-warning"><?= number_format($stat['inpatient']) ?> Pasien</td>
-                                <td class="text-center font-bold text-danger"><?= number_format($stat['emergency']) ?> Pasien</td>
+                                <td class="text-center font-bold text-success"><?= number_format((float) ($stat['outpatient'] ?? 0)) ?> Pasien</td>
+                                <td class="text-center font-bold text-warning"><?= number_format((float) ($stat['inpatient'] ?? 0)) ?> Pasien</td>
+                                <td class="text-center font-bold text-danger"><?= number_format((float) ($stat['emergency'] ?? 0)) ?> Pasien</td>
                                 <td class="text-center font-bold text-primary font-lg">
-                                    <?= number_format($stat['total_visits']) ?> Pasien
+                                    <?= number_format((float) ($stat['total_visits'] ?? 0)) ?> Pasien
                                 </td>
                             </tr>
                         <?php endforeach; ?>

@@ -1,103 +1,104 @@
 <?php
 
 /**
- * Base Model Class
- * 
- * Provides common database operations for all models
+ * Base Model providing shared CRUD, query helpers, pagination, and soft deletes.
  */
-
 class Model
 {
     protected $db;
     protected $table;
     protected $primaryKey = 'id';
 
-    /**
-     * Constructor
-     */
     public function __construct()
     {
         $this->db = Database::getInstance();
     }
 
-    /**
-     * Find record by ID
-     * 
-     * @param int $id Record ID
-     * @return array|false
-     */
+    protected function sanitizeIdentifier($identifier)
+    {
+        return '`' . preg_replace('/[^a-zA-Z0-9_]/', '', (string) $identifier) . '`';
+    }
+
+    protected function sanitizeOrderBy($orderBy)
+    {
+        $parts = array_filter(array_map('trim', explode(',', (string) $orderBy)));
+        $safeParts = [];
+        foreach ($parts as $part) {
+            if (preg_match('/^([a-zA-Z0-9_]+)(?:\s+(ASC|DESC))?$/i', $part, $m)) {
+                $dir = isset($m[2]) ? ' ' . strtoupper($m[2]) : '';
+                $safeParts[] = '`' . $m[1] . '`' . $dir;
+            }
+        }
+        return implode(', ', $safeParts);
+    }
+
     public function find($id)
     {
-        $query = "SELECT * FROM {$this->table} WHERE {$this->primaryKey} = ? LIMIT 1";
+        $table = $this->sanitizeIdentifier($this->table);
+        $pk = $this->sanitizeIdentifier($this->primaryKey);
+        $query = "SELECT * FROM {$table} WHERE {$pk} = ? LIMIT 1";
         return Database::fetchOne($query, [$id]);
     }
 
-    /**
-     * Find all records
-     * 
-     * @param array $conditions WHERE conditions
-     * @param string $orderBy ORDER BY clause
-     * @param int|null $limit LIMIT
-     * @param int|null $offset OFFSET
-     * @return array
-     */
     public function findAll($conditions = [], $orderBy = null, $limit = null, $offset = null)
     {
-        $query = "SELECT * FROM {$this->table}";
+        $table = $this->sanitizeIdentifier($this->table);
+        $query = "SELECT * FROM {$table}";
         $params = [];
 
         if (!empty($conditions)) {
             $whereClauses = [];
             foreach ($conditions as $field => $value) {
-                $whereClauses[] = "{$field} = ?";
-                $params[] = $value;
+                $col = $this->sanitizeIdentifier($field);
+                if ($value === null) {
+                    $whereClauses[] = "{$col} IS NULL";
+                } else {
+                    $whereClauses[] = "{$col} = ?";
+                    $params[] = $value;
+                }
             }
             $query .= " WHERE " . implode(' AND ', $whereClauses);
         }
 
         if ($orderBy) {
-            $query .= " ORDER BY {$orderBy}";
+            $safeOrder = $this->sanitizeOrderBy($orderBy);
+            if ($safeOrder !== '') {
+                $query .= " ORDER BY {$safeOrder}";
+            }
         }
 
-        if ($limit) {
-            $query .= " LIMIT {$limit}";
-            if ($offset) {
-                $query .= " OFFSET {$offset}";
+        if ($limit !== null) {
+            $query .= " LIMIT " . max(1, (int) $limit);
+            if ($offset !== null) {
+                $query .= " OFFSET " . max(0, (int) $offset);
             }
         }
 
         return Database::fetchAll($query, $params);
     }
 
-    /**
-     * Find one record by conditions
-     * 
-     * @param array $conditions WHERE conditions
-     * @return array|false
-     */
     public function findOne($conditions)
     {
+        $table = $this->sanitizeIdentifier($this->table);
         $whereClauses = [];
         $params = [];
 
         foreach ($conditions as $field => $value) {
-            $whereClauses[] = "{$field} = ?";
-            $params[] = $value;
+            $col = $this->sanitizeIdentifier($field);
+            if ($value === null) {
+                $whereClauses[] = "{$col} IS NULL";
+            } else {
+                $whereClauses[] = "{$col} = ?";
+                $params[] = $value;
+            }
         }
 
-        $query = "SELECT * FROM {$this->table} WHERE " . implode(' AND ', $whereClauses) . " LIMIT 1";
+        $query = "SELECT * FROM {$table} WHERE " . implode(' AND ', $whereClauses) . " LIMIT 1";
         return Database::fetchOne($query, $params);
     }
 
-    /**
-     * Insert new record
-     * 
-     * @param array $data Data to insert
-     * @return int Last insert ID
-     */
     public function create($data)
     {
-        // Add created_at if not exists
         if (!isset($data['created_at'])) {
             $data['created_at'] = date('Y-m-d H:i:s');
         }
@@ -105,16 +106,8 @@ class Model
         return Database::insert($this->table, $data);
     }
 
-    /**
-     * Update record
-     * 
-     * @param int $id Record ID
-     * @param array $data Data to update
-     * @return int Number of affected rows
-     */
     public function update($id, $data)
     {
-        // Add updated_at if not exists
         if (!isset($data['updated_at'])) {
             $data['updated_at'] = date('Y-m-d H:i:s');
         }
@@ -122,13 +115,6 @@ class Model
         return Database::update($this->table, $data, [$this->primaryKey => $id]);
     }
 
-    /**
-     * Update by conditions
-     * 
-     * @param array $data Data to update
-     * @param array $conditions WHERE conditions
-     * @return int Number of affected rows
-     */
     public function updateWhere($data, $conditions)
     {
         if (!isset($data['updated_at'])) {
@@ -138,44 +124,32 @@ class Model
         return Database::update($this->table, $data, $conditions);
     }
 
-    /**
-     * Delete record
-     * 
-     * @param int $id Record ID
-     * @return int Number of affected rows
-     */
     public function delete($id)
     {
         return Database::delete($this->table, [$this->primaryKey => $id]);
     }
 
-    /**
-     * Delete by conditions
-     * 
-     * @param array $conditions WHERE conditions
-     * @return int Number of affected rows
-     */
     public function deleteWhere($conditions)
     {
         return Database::delete($this->table, $conditions);
     }
 
-    /**
-     * Count records
-     * 
-     * @param array $conditions WHERE conditions
-     * @return int
-     */
     public function count($conditions = [])
     {
-        $query = "SELECT COUNT(*) as total FROM {$this->table}";
+        $table = $this->sanitizeIdentifier($this->table);
+        $query = "SELECT COUNT(*) as total FROM {$table}";
         $params = [];
 
         if (!empty($conditions)) {
             $whereClauses = [];
             foreach ($conditions as $field => $value) {
-                $whereClauses[] = "{$field} = ?";
-                $params[] = $value;
+                $col = $this->sanitizeIdentifier($field);
+                if ($value === null) {
+                    $whereClauses[] = "{$col} IS NULL";
+                } else {
+                    $whereClauses[] = "{$col} = ?";
+                    $params[] = $value;
+                }
             }
             $query .= " WHERE " . implode(' AND ', $whereClauses);
         }
@@ -184,92 +158,49 @@ class Model
         return (int)$result['total'];
     }
 
-    /**
-     * Check if record exists
-     * 
-     * @param array $conditions WHERE conditions
-     * @return bool
-     */
     public function exists($conditions)
     {
         return $this->count($conditions) > 0;
     }
 
-    /**
-     * Execute custom query
-     * 
-     * @param string $query SQL query
-     * @param array $params Parameters
-     * @return PDOStatement
-     */
     public function query($query, $params = [])
     {
         return Database::query($query, $params);
     }
 
-    /**
-     * Fetch all with custom query
-     * 
-     * @param string $query SQL query
-     * @param array $params Parameters
-     * @return array
-     */
     public function fetchAll($query, $params = [])
     {
         return Database::fetchAll($query, $params);
     }
 
-    /**
-     * Fetch one with custom query
-     * 
-     * @param string $query SQL query
-     * @param array $params Parameters
-     * @return array|false
-     */
     public function fetchOne($query, $params = [])
     {
         return Database::fetchOne($query, $params);
     }
 
-    /**
-     * Begin transaction
-     */
     public function beginTransaction()
     {
         return Database::beginTransaction();
     }
 
-    /**
-     * Commit transaction
-     */
     public function commit()
     {
         return Database::commit();
     }
 
-    /**
-     * Rollback transaction
-     */
     public function rollback()
     {
         return Database::rollback();
     }
 
-    /**
-     * Paginate results
-     * 
-     * @param int $page Current page
-     * @param int $perPage Items per page
-     * @param array $conditions WHERE conditions
-     * @param string $orderBy ORDER BY clause
-     * @return array
-     */
     public function paginate($page = 1, $perPage = 20, $conditions = [], $orderBy = null)
     {
+        $page = max(1, (int) $page);
+        $perPage = max(1, (int) $perPage);
         $offset = ($page - 1) * $perPage;
 
         $total = $this->count($conditions);
-        $totalPages = ceil($total / $perPage);
+        $totalPages = (int) ceil($total / $perPage);
 
         $data = $this->findAll($conditions, $orderBy, $perPage, $offset);
 
@@ -284,43 +215,21 @@ class Model
         ];
     }
 
-    /**
-     * Soft delete (set is_active = 0)
-     * 
-     * @param int $id Record ID
-     * @return int
-     */
     public function softDelete($id)
     {
         return $this->update($id, ['is_active' => 0]);
     }
 
-    /**
-     * Restore soft deleted record
-     * 
-     * @param int $id Record ID
-     * @return int
-     */
     public function restore($id)
     {
         return $this->update($id, ['is_active' => 1]);
     }
 
-    /**
-     * Get table name
-     * 
-     * @return string
-     */
     public function getTable()
     {
         return $this->table;
     }
 
-    /**
-     * Set table name
-     * 
-     * @param string $table Table name
-     */
     public function setTable($table)
     {
         $this->table = $table;

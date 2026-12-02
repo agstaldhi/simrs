@@ -28,7 +28,7 @@ class PatientFlowTest extends TestCase
         $patientId = Database::insert('patients', [
             'medical_record_number' => $rmNumber,
             'full_name' => 'Integration Lifecycle Patient',
-            'gender' => 'P',
+            'gender' => 'female',
             'birth_date' => '1995-05-15',
             'phone' => '081234567890',
             'address' => 'Jl. Integration Test No. 42',

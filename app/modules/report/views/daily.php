@@ -26,24 +26,23 @@ $filters = $data['filters'] ?? [];
         </div>
     </div>
 
-    <!-- KPI Summary Cards -->
     <div class="stats-grid mt-4">
         <div class="stat-card">
-            <div class="stat-icon bg-soft-primary text-primary">📅</div>
+            <div class="stat-icon bg-soft-primary text-primary"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg></div>
             <div class="stat-details">
                 <span class="stat-label font-md text-muted">Hari Aktif</span>
-                <span class="stat-number font-xl font-bold"><?= number_format($totals['active_days'] ?? 0) ?> Hari</span>
+                <span class="stat-number font-xl font-bold"><?= number_format((float) ($totals['active_days'] ?? 0)) ?> Hari</span>
             </div>
         </div>
         <div class="stat-card">
-            <div class="stat-icon bg-soft-success text-success">💳</div>
+            <div class="stat-icon bg-soft-success text-success"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="1" y="4" width="22" height="16" rx="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg></div>
             <div class="stat-details">
                 <span class="stat-label font-md text-muted">Total Transaksi</span>
-                <span class="stat-number font-xl font-bold"><?= number_format($totals['total_tx'] ?? 0) ?> Trx</span>
+                <span class="stat-number font-xl font-bold"><?= number_format((float) ($totals['total_tx'] ?? 0)) ?> Trx</span>
             </div>
         </div>
         <div class="stat-card">
-            <div class="stat-icon bg-soft-warning text-warning">💰</div>
+            <div class="stat-icon bg-soft-warning text-warning"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg></div>
             <div class="stat-details">
                 <span class="stat-label font-md text-muted">Total Pendapatan</span>
                 <span class="stat-number font-xl font-bold"><?= formatRupiah($totals['total_rev'] ?? 0) ?></span>
@@ -106,13 +105,13 @@ $filters = $data['filters'] ?? [];
                         <?php else: ?>
                             <?php foreach ($revenue as $row): ?>
                                 <tr>
-                                    <td class="font-bold"><?= date('d F Y', strtotime($row['payment_date'])) ?></td>
+                                    <td class="font-bold"><?= e(formatDate($row['payment_date'] ?? null, 'd F Y')) ?></td>
                                     <td>
                                         <span class="badge bg-soft-primary text-primary font-bold">
                                             <?= strtoupper(e($row['payment_method'])) ?>
                                         </span>
                                     </td>
-                                    <td class="text-center font-bold"><?= number_format($row['transaction_count']) ?></td>
+                                    <td class="text-center font-bold"><?= number_format((float) ($row['transaction_count'] ?? 0)) ?></td>
                                     <td class="text-right font-bold text-success"><?= formatRupiah($row['total_revenue']) ?></td>
                                 </tr>
                             <?php endforeach; ?>

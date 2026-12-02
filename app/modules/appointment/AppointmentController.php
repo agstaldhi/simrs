@@ -8,22 +8,15 @@
 
 class AppointmentController extends Controller
 {
-    /**
-     * Constructor - Require authentication for all actions
-     */
     public function __construct()
     {
         $this->requireAuth();
     }
 
-    /**
-     * Display list of appointments
-     */
     public function index()
     {
         $this->requirePermission('appointments.view');
 
-        // Filter parameters
         $date = $this->get('date', date('Y-m-d'));
         $polyclinicId = $this->get('polyclinic_id', '');
         $status = $this->get('status', '');
@@ -38,6 +31,13 @@ class AppointmentController extends Controller
                   WHERE 1=1";
         
         $params = [];
+
+        if ($this->isPatientOnlyUser()) {
+            $patientIds = $this->getLinkedPatientIds();
+            $placeholders = implode(',', array_fill(0, count($patientIds), '?'));
+            $query .= " AND a.patient_id IN ({$placeholders})";
+            $params = array_merge($params, $patientIds);
+        }
 
         if (!empty($date)) {
             $query .= " AND a.appointment_date = ?";
@@ -73,9 +73,6 @@ class AppointmentController extends Controller
         $this->view('appointment/views/index', $data);
     }
 
-    /**
-     * Show create appointment form
-     */
     public function create()
     {
         $this->requirePermission('appointments.create');
@@ -99,9 +96,6 @@ class AppointmentController extends Controller
         $this->view('appointment/views/create', $data);
     }
 
-    /**
-     * Store new appointment
-     */
     public function store()
     {
         $this->requirePermission('appointments.create');
@@ -113,6 +107,7 @@ class AppointmentController extends Controller
         $this->requireCsrf();
 
         $patientId = $this->post('patient_id');
+        $this->assertCanAccessPatient($patientId);
         $doctorId = $this->post('doctor_id');
         $polyclinicId = $this->post('polyclinic_id');
         $appointmentDate = $this->post('appointment_date');
@@ -122,17 +117,30 @@ class AppointmentController extends Controller
         $appointmentType = $this->post('appointment_type', 'new');
         $bookingMethod = $this->post('booking_method', 'walk_in');
 
-        // Generate appointment number: APT-YYYYMMDD-XXXX
-        $todayStr = date('Ymd', strtotime($appointmentDate));
-        $prefix = "APT-{$todayStr}-";
-        $latest = Database::fetchOne("SELECT appointment_number FROM appointments WHERE appointment_number LIKE ? ORDER BY id DESC LIMIT 1", [$prefix . '%']);
-        if ($latest) {
-            $num = (int) substr($latest['appointment_number'], -4);
-            $num++;
-        } else {
-            $num = 1;
+        $errors = $this->validate([
+            'patient_id' => $patientId,
+            'doctor_id' => $doctorId,
+            'polyclinic_id' => $polyclinicId,
+            'appointment_date' => $appointmentDate,
+            'appointment_time' => $appointmentTime,
+        ], [
+            'patient_id' => 'required|integer',
+            'doctor_id' => 'required|integer',
+            'polyclinic_id' => 'required|integer',
+            'appointment_date' => 'required|date',
+            'appointment_time' => 'required',
+        ]);
+
+        if (!empty($errors)) {
+            $this->setFlash('error', 'Data janji temu tidak valid: ' . implode(', ', $errors));
+            $this->redirect('appointment/create');
         }
-        $appointmentNumber = $prefix . str_pad($num, 4, '0', STR_PAD_LEFT);
+
+        // Generate appointment number atomically: APT-YYYYMMDD-XXXX
+        $todayStr = date('Ymd', strtotime((string) $appointmentDate));
+        $prefix = "APT-{$todayStr}-";
+        $seqNum = getNextSequence("apt_{$todayStr}");
+        $appointmentNumber = $prefix . str_pad((string) $seqNum, 4, '0', STR_PAD_LEFT);
 
         $insertData = [
             'appointment_number' => $appointmentNumber,
@@ -161,9 +169,6 @@ class AppointmentController extends Controller
         $this->redirect('appointment');
     }
 
-    /**
-     * Update appointment status
-     */
     public function updateStatus($id)
     {
         $this->requirePermission('appointments.edit');
@@ -176,6 +181,11 @@ class AppointmentController extends Controller
 
         $status = $this->post('status');
         $cancellationReason = $this->post('cancellation_reason', null);
+        $allowedStatuses = ['scheduled', 'confirmed', 'arrived', 'in_progress', 'completed', 'cancelled', 'no_show'];
+        if (!in_array($status, $allowedStatuses, true)) {
+            $this->setFlash('error', 'Status perjanjian tidak valid.');
+            $this->redirect('appointment');
+        }
 
         $appointment = Database::fetchOne("SELECT * FROM appointments WHERE id = ?", [$id]);
         if (!$appointment) {
@@ -196,52 +206,73 @@ class AppointmentController extends Controller
         }
 
         try {
-            Database::update('appointments', $updateData, ['id' => $id]);
-            $this->logAudit('update', 'appointment', 'appointments', $id, "Mengubah status appointment menjadi: {$status}");
+            Database::beginTransaction();
 
-            // Jika status dirubah ke 'arrived' (pasien datang), masukkan ke antrean harian secara otomatis
+            $lockedAppointment = Database::fetchOne("SELECT * FROM appointments WHERE id = ? FOR UPDATE", [$id]);
+            if (!$lockedAppointment) {
+                throw new Exception('Janji temu tidak ditemukan.');
+            }
+
+            Database::update('appointments', $updateData, ['id' => $id]);
+
+            // Jika status dirubah ke 'arrived' (pasien datang), pastikan kunjungan, tagihan awal, dan antrean terbuat atomik
             if ($status === 'arrived') {
                 $today = date('Y-m-d');
-                $polyclinicId = $appointment['polyclinic_id'];
-                
-                // Cek apakah sudah ada antrean hari ini untuk pasien dan poli yang sama
+                $polyclinicId = $lockedAppointment['polyclinic_id'];
+                $visitId = VisitService::ensureOutpatientVisit($lockedAppointment, Session::getUserId());
+
                 $existingQueue = Database::fetchOne(
-                    "SELECT id FROM queues WHERE queue_date = ? AND patient_id = ? AND polyclinic_id = ? AND status != 'cancelled'",
-                    [$today, $appointment['patient_id'], $polyclinicId]
+                    "SELECT id, queue_number, visit_id FROM queues WHERE queue_date = ? AND patient_id = ? AND polyclinic_id = ? AND status != 'cancelled' FOR UPDATE",
+                    [$today, $lockedAppointment['patient_id'], $polyclinicId]
                 );
 
                 if (!$existingQueue) {
-                    // Cari nomor antrean berikutnya untuk poli hari ini
-                    $nextNumRow = Database::fetchOne(
-                        "SELECT COALESCE(MAX(queue_number), 0) + 1 AS next_num FROM queues WHERE queue_date = ? AND polyclinic_id = ?",
+                    $seqKey = "queue_{$today}_poly_{$polyclinicId}";
+                    $queueNum = getNextSequence($seqKey);
+                    $maxRow = Database::fetchOne(
+                        "SELECT COALESCE(MAX(queue_number), 0) AS max_num FROM queues WHERE queue_date = ? AND polyclinic_id = ?",
                         [$today, $polyclinicId]
                     );
-                    $queueNum = $nextNumRow['next_num'];
+                    if ($queueNum <= (int) ($maxRow['max_num'] ?? 0)) {
+                        $queueNum = (int) $maxRow['max_num'] + 1;
+                    }
 
-                    // Tambahkan ke queues
                     $queueId = Database::insert('queues', [
                         'queue_date' => $today,
                         'queue_number' => $queueNum,
-                        'patient_id' => $appointment['patient_id'],
+                        'patient_id' => $lockedAppointment['patient_id'],
                         'polyclinic_id' => $polyclinicId,
-                        'doctor_id' => $appointment['doctor_id'],
+                        'doctor_id' => $lockedAppointment['doctor_id'],
                         'appointment_id' => $id,
+                        'visit_id' => $visitId,
                         'queue_type' => 'appointment',
                         'priority' => 'normal',
                         'status' => 'waiting',
                         'registration_time' => date('Y-m-d H:i:s')
                     ]);
 
-                    $this->logAudit('create', 'queue', 'queues', $queueId, "Otomatis membuat antrean nomor {$queueNum} untuk pasien");
-                    $this->setFlash('success', "Status diperbarui. Pasien berhasil masuk antrean nomor {$queueNum}.");
+                    Database::commit();
+                    $this->logAudit('update', 'appointment', 'appointments', $id, "Mengubah status appointment menjadi: {$status}");
+                    $this->logAudit('create', 'queue', 'queues', $queueId, "Otomatis membuat antrean nomor {$queueNum} dan kunjungan #{$visitId}");
+                    $this->setFlash('success', "Status diperbarui. Pasien masuk antrean nomor {$queueNum} dan terdaftar ke kunjungan.");
                 } else {
-                    $this->setFlash('success', 'Status diperbarui. Pasien sudah terdaftar di antrean hari ini.');
+                    if (empty($existingQueue['visit_id'])) {
+                        Database::update('queues', ['visit_id' => $visitId], ['id' => $existingQueue['id']]);
+                    }
+                    Database::commit();
+                    $this->logAudit('update', 'appointment', 'appointments', $id, "Mengubah status appointment menjadi: {$status}");
+                    $this->setFlash('success', 'Status diperbarui. Pasien sudah terdaftar di antrean dan kunjungan hari ini.');
                 }
             } else {
+                Database::commit();
+                $this->logAudit('update', 'appointment', 'appointments', $id, "Mengubah status appointment menjadi: {$status}");
                 $this->setFlash('success', 'Status perjanjian berhasil diperbarui.');
             }
 
         } catch (Exception $e) {
+            if (Database::getConnection()->inTransaction()) {
+                Database::rollback();
+            }
             error_log("Error updateStatus appointment: " . $e->getMessage());
             $this->setFlash('error', 'Gagal memperbarui status perjanjian.');
         }
@@ -249,9 +280,6 @@ class AppointmentController extends Controller
         $this->redirect('appointment');
     }
 
-    /**
-     * Daily Queues Dashboard
-     */
     public function queue()
     {
         $this->requirePermission('queues.view');
@@ -291,9 +319,6 @@ class AppointmentController extends Controller
         $this->view('appointment/views/queue', $data);
     }
 
-    /**
-     * Call and progress Queue status
-     */
     public function callQueue($id)
     {
         $this->requirePermission('queues.call');
@@ -305,6 +330,11 @@ class AppointmentController extends Controller
         $this->requireCsrf();
 
         $action = $this->post('action'); // 'call', 'serve', 'complete', 'no_show'
+        if (!in_array($action, ['call', 'serve', 'complete', 'no_show'], true)) {
+            $this->setFlash('error', 'Aksi antrean tidak valid.');
+            $this->redirect('queue');
+        }
+
         $queue = Database::fetchOne("SELECT * FROM queues WHERE id = ?", [$id]);
 
         if (!$queue) {
@@ -314,39 +344,47 @@ class AppointmentController extends Controller
 
         $updateData = [];
         $now = date('Y-m-d H:i:s');
-
-        if ($action === 'call') {
-            $updateData['status'] = 'called';
-            $updateData['called_time'] = $now;
-            $updateData['called_by'] = Session::getUserId();
-            $message = "Antrean nomor " . $queue['queue_number'] . " dipanggil.";
-        } elseif ($action === 'serve') {
-            $updateData['status'] = 'in_service';
-            $updateData['service_start_time'] = $now;
-            $message = "Pasien antrean nomor " . $queue['queue_number'] . " mulai dilayani.";
-        } elseif ($action === 'complete') {
-            $updateData['status'] = 'completed';
-            $updateData['service_end_time'] = $now;
-            $message = "Pasien antrean nomor " . $queue['queue_number'] . " selesai dilayani.";
-
-            // Jika antrean dihubungkan dengan appointment, update status appointment ke completed
-            if ($queue['appointment_id']) {
-                Database::update('appointments', ['status' => 'completed'], ['id' => $queue['appointment_id']]);
-            }
-        } elseif ($action === 'no_show') {
-            $updateData['status'] = 'no_show';
-            $message = "Pasien antrean nomor " . $queue['queue_number'] . " ditandai tidak hadir (no show).";
-
-            if ($queue['appointment_id']) {
-                Database::update('appointments', ['status' => 'no_show'], ['id' => $queue['appointment_id']]);
-            }
-        }
+        $message = '';
 
         try {
+            Database::beginTransaction();
+
+            if ($action === 'call') {
+                $updateData['status'] = 'called';
+                $updateData['called_time'] = $now;
+                $updateData['called_by'] = Session::getUserId();
+                $message = "Antrean nomor " . $queue['queue_number'] . " dipanggil.";
+            } elseif ($action === 'serve') {
+                $visitId = VisitService::ensureOutpatientVisit($queue, Session::getUserId());
+                $updateData['visit_id'] = $visitId;
+                $updateData['status'] = 'in_service';
+                $updateData['service_start_time'] = $now;
+                $message = "Pasien antrean nomor " . $queue['queue_number'] . " mulai dilayani.";
+            } elseif ($action === 'complete') {
+                $updateData['status'] = 'completed';
+                $updateData['service_end_time'] = $now;
+                $message = "Pasien antrean nomor " . $queue['queue_number'] . " selesai dilayani.";
+
+                if ($queue['appointment_id']) {
+                    Database::update('appointments', ['status' => 'completed'], ['id' => $queue['appointment_id']]);
+                }
+            } elseif ($action === 'no_show') {
+                $updateData['status'] = 'no_show';
+                $message = "Pasien antrean nomor " . $queue['queue_number'] . " ditandai tidak hadir (no show).";
+
+                if ($queue['appointment_id']) {
+                    Database::update('appointments', ['status' => 'no_show'], ['id' => $queue['appointment_id']]);
+                }
+            }
+
             Database::update('queues', $updateData, ['id' => $id]);
+            Database::commit();
             $this->logAudit('update', 'queue', 'queues', $id, "Mengubah status antrean menjadi: " . ($updateData['status'] ?? $action));
             $this->setFlash('success', $message);
         } catch (Exception $e) {
+            if (Database::getConnection()->inTransaction()) {
+                Database::rollback();
+            }
             error_log("Error callQueue: " . $e->getMessage());
             $this->setFlash('error', 'Gagal memproses antrean.');
         }
@@ -354,9 +392,6 @@ class AppointmentController extends Controller
         $this->redirect('queue');
     }
 
-    /**
-     * Doctor Schedules
-     */
     public function schedule()
     {
         $this->requirePermission('appointments.view');
@@ -391,9 +426,6 @@ class AppointmentController extends Controller
         $this->view('appointment/views/schedule', $data);
     }
 
-    /**
-     * Store new Doctor Schedule
-     */
     public function storeSchedule()
     {
         $this->requirePermission('appointments.create');
@@ -432,14 +464,10 @@ class AppointmentController extends Controller
         $this->redirect('schedule');
     }
 
-    /**
-     * Waiting room queue TV display board
-     */
     public function display()
     {
         $this->requirePermission('queues.view');
         
-        // Fetch active polyclinics
         $polyclinics = Database::fetchAll("SELECT * FROM polyclinics WHERE is_active = 1 ORDER BY name ASC");
         
         $data = [
@@ -450,15 +478,11 @@ class AppointmentController extends Controller
         $this->view('appointment/views/display', $data, false);
     }
 
-    /**
-     * Active called queue feed in JSON
-     */
     public function activeCalls()
     {
         $this->requirePermission('queues.view');
         $today = date('Y-m-d');
         
-        // Query to get the latest called queue for each polyclinic today
         $query = "SELECT q.id, q.queue_number, q.status, q.called_time, poly.id AS polyclinic_id, poly.name AS polyclinic_name, poly.code AS polyclinic_code, u.full_name AS doctor_name
                   FROM queues q
                   JOIN polyclinics poly ON q.polyclinic_id = poly.id

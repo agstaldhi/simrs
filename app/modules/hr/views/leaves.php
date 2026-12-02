@@ -19,28 +19,26 @@ unset($_SESSION['flash']);
         <div class="page-action" style="display: flex; gap: 8px;">
             <?php if ($action === 'list'): ?>
                 <a href="<?= url('hr/leaves?action=add') ?>" class="btn btn-primary font-bold font-md">
-                    ➕ Ajukan Cuti Baru
+                    + Ajukan Cuti Baru
                 </a>
             <?php else: ?>
                 <a href="<?= url('hr/leaves') ?>" class="btn btn-outline-secondary font-bold font-md">
-                    ◀️ Kembali ke Daftar
+                    &laquo; Kembali ke Daftar
                 </a>
             <?php endif; ?>
         </div>
     </div>
 
-    <!-- Alert Notifications -->
     <?php if ($flash): ?>
         <div class="alert alert-<?= $flash['type'] === 'error' ? 'danger' : $flash['type'] ?> alert-dismissible fade show mt-3" role="alert">
             <strong><?= $flash['type'] === 'error' ? 'Gagal!' : 'Sukses!' ?></strong> <?= e($flash['message']) ?>
         </div>
     <?php endif; ?>
 
-    <!-- CRUD Form (Inline Page Action) -->
     <?php if ($action === 'add'): ?>
         <div class="card accessible-card border-primary mt-4 mb-4" style="max-width: 600px;">
             <div class="card-header bg-primary text-white">
-                <h2 class="card-title font-lg text-white mb-0">📝 Pengajuan Cuti Pegawai Baru</h2>
+                <h2 class="card-title font-lg text-white mb-0">Pengajuan Cuti Pegawai Baru</h2>
             </div>
             <div class="card-body">
                 <form action="<?= url('hr/leaves/store') ?>" method="POST">
@@ -90,7 +88,7 @@ unset($_SESSION['flash']);
 
                     <div class="form-actions mt-4 pt-3 border-top" style="display: flex; gap: 8px;">
                         <button type="submit" class="btn btn-primary font-bold font-md py-2 px-4">
-                            💾 Ajukan Cuti
+                            Ajukan Cuti
                         </button>
                         <a href="<?= url('hr/leaves') ?>" class="btn btn-outline-secondary font-bold font-md py-2 px-4" style="text-decoration: none;">
                             Batal
@@ -132,7 +130,7 @@ unset($_SESSION['flash']);
                                 <tr>
                                     <td>
                                         <div class="font-bold text-primary"><?= e($lv['leave_number']) ?></div>
-                                        <small class="text-muted"><?= date('d/m/Y H:i', strtotime($lv['requested_at'])) ?></small>
+                                        <small class="text-muted"><?= e(formatDatetime($lv['requested_at'] ?? null, 'd/m/Y H:i')) ?></small>
                                     </td>
                                     <td>
                                         <div class="font-bold font-lg"><?= e($lv['full_name']) ?></div>
@@ -148,8 +146,8 @@ unset($_SESSION['flash']);
                                         </span>
                                     </td>
                                     <td>
-                                        <div class="font-bold"><?= date('d/m/Y', strtotime($lv['start_date'])) ?></div>
-                                        <small class="text-muted">s/d <?= date('d/m/Y', strtotime($lv['end_date'])) ?></small>
+                                        <div class="font-bold"><?= e(formatDate($lv['start_date'] ?? null, 'd/m/Y')) ?></div>
+                                        <small class="text-muted">s/d <?= e(formatDate($lv['end_date'] ?? null, 'd/m/Y')) ?></small>
                                     </td>
                                     <td class="text-center font-bold font-lg text-primary"><?= e($lv['total_days']) ?> Hari</td>
                                     <td><small><?= e($lv['reason']) ?></small></td>
@@ -223,12 +221,12 @@ unset($_SESSION['flash']);
                                     </td>
                                     <td><?= strtoupper($hlv['leave_type']) ?></td>
                                     <td>
-                                        <div><?= date('d/m/Y', strtotime($hlv['start_date'])) ?> s/d <?= date('d/m/Y', strtotime($hlv['end_date'])) ?></div>
+                                        <div><?= e(formatDate($hlv['start_date'] ?? null, 'd/m/Y')) ?> s/d <?= e(formatDate($hlv['end_date'] ?? null, 'd/m/Y')) ?></div>
                                     </td>
                                     <td class="text-center font-bold"><?= e($hlv['total_days']) ?> Hari</td>
                                     <td>
                                         <div><?= e($hlv['approved_by_name'] ?: '-') ?></div>
-                                        <small class="text-muted"><?= $hlv['approved_at'] ? date('d/m/Y H:i', strtotime($hlv['approved_at'])) : '-' ?></small>
+                                        <small class="text-muted"><?= !empty($hlv['approved_at']) ? e(formatDatetime($hlv['approved_at'], 'd/m/Y H:i')) : '-' ?></small>
                                     </td>
                                     <td class="text-center">
                                         <?php if ($hlv['status'] === 'approved'): ?>

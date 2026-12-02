@@ -1,33 +1,49 @@
 <?php
 /**
- * SIMRS Database Migration & Seeding Runner
- * Supports CLI and Web modes. Handles DELIMITER parsing for stored procedures/triggers.
+ * SIMRS Database Migration & Seeding Runner (CLI and gated non-production Web UI).
  */
 
-// Define path constants
 define('ROOT_PATH', dirname(__DIR__));
 define('APP_PATH', ROOT_PATH . '/app');
 
-// Load Composer Autoloader
 if (file_exists(ROOT_PATH . '/vendor/autoload.php')) {
     require_once ROOT_PATH . '/vendor/autoload.php';
 }
 
-// Load Environment Variables (.env)
 if (class_exists('Dotenv\Dotenv') && file_exists(ROOT_PATH . '/.env')) {
     $dotenv = Dotenv\Dotenv::createImmutable(ROOT_PATH);
     $dotenv->safeLoad();
 }
 
-// Determine if running under CLI
 $isCli = (php_sapi_name() === 'cli');
+$appConfig = require ROOT_PATH . '/config/app.php';
+$allowWebMigrate = ($_ENV['ALLOW_WEB_MIGRATE'] ?? $_SERVER['ALLOW_WEB_MIGRATE'] ?? getenv('ALLOW_WEB_MIGRATE')) === 'true';
 
-// Load DB Config
+if (!$isCli && !$allowWebMigrate) {
+    http_response_code(403);
+    exit('Akses web ke skrip migrasi dinonaktifkan. Set ALLOW_WEB_MIGRATE=true di .env atau jalankan via CLI.');
+}
+
+if (!$isCli) {
+    if (session_status() === PHP_SESSION_NONE) {
+        session_start();
+    }
+    if (empty($_SESSION['migrate_csrf_token'])) {
+        $_SESSION['migrate_csrf_token'] = bin2hex(random_bytes(32));
+    }
+    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+        $submittedToken = (string) ($_POST['_token'] ?? '');
+        if (!hash_equals($_SESSION['migrate_csrf_token'], $submittedToken)) {
+            http_response_code(403);
+            exit('CSRF token tidak valid.');
+        }
+    }
+}
+
 $dbConfig = require ROOT_PATH . '/config/db.php';
 
-// Helper to sanitize outputs for Web
 function esc($str) {
-    return htmlspecialchars($str, ENT_QUOTES, 'UTF-8');
+    return htmlspecialchars((string) ($str ?? ''), ENT_QUOTES, 'UTF-8');
 }
 
 // Function to parse and run SQL files with DELIMITER support
@@ -139,6 +155,9 @@ if ($isCli || (isset($_POST['action']) && $_POST['action'] === 'migrate')) {
             ROOT_PATH . '/databases/10_hr_kepegawaian.sql',
             ROOT_PATH . '/databases/11_audit_logs.sql'
         ];
+        $extraMigrations = glob(ROOT_PATH . '/migrations/*.sql') ?: [];
+        sort($extraMigrations);
+        $sqlFiles = array_merge($sqlFiles, $extraMigrations);
         
         $migrationSuccess = true;
         foreach ($sqlFiles as $file) {
@@ -176,10 +195,10 @@ if ($isCli || (isset($_POST['action']) && $_POST['action'] === 'migrate')) {
     }
 }
 
-// Action: Self Destruct (Delete this file)
 if (!$isCli && isset($_POST['action']) && $_POST['action'] === 'cleanup') {
+    $loginUrl = rtrim($appConfig['app_url'] ?? '', '/') . '/auth/login';
     unlink(__FILE__);
-    header("Location: http://simrs.local/auth/login");
+    header("Location: " . $loginUrl);
     exit;
 }
 
@@ -398,19 +417,19 @@ if ($isCli) {
 <body>
     <div class="container">
         <div class="header">
-            <div class="logo-box">🏥</div>
-            <h1 class="title">Installer & Migrator Database</h1>
+            <div class="logo-box" aria-hidden="true">DB</div>
+            <h1 class="title">Installer &amp; Migrator Database</h1>
             <p class="subtitle">Sistem Informasi Manajemen Rumah Sakit (SIMRS)</p>
         </div>
 
         <div class="content">
             <?php if ($dbConnected): ?>
                 <div class="status-badge connected">
-                    <span>🟢</span> Database Terhubung ke MySQL
+                    <span>[OK]</span> Database Terhubung ke MySQL
                 </div>
             <?php else: ?>
                 <div class="status-badge failed">
-                    <span>🔴</span> Gagal Menghubungkan Database
+                    <span>[GAGAL]</span> Gagal Menghubungkan Database
                 </div>
                 <div class="warning-banner">
                     <strong>Peringatan Koneksi:</strong> Aplikasi gagal terhubung ke database. Harap periksa apakah MySQL di XAMPP Anda sudah menyala dan kredensial di <code>config/db.php</code> sudah benar.<br>
@@ -434,14 +453,15 @@ if ($isCli) {
 
             <?php if ($status === 'idle'): ?>
                 <div class="warning-banner">
-                    <strong>⚠️ PENTING:</strong> Menjalankan migrasi ini akan menghapus tabel-tabel lama dan mengisi ulang database <code>simrs</code> dengan data awal (seed). Semua data lama akan hilang!
+                    <strong>PENTING:</strong> Menjalankan migrasi ini akan menghapus tabel-tabel lama dan mengisi ulang database <code>simrs</code> dengan data awal (seed). Semua data lama akan hilang!
                 </div>
                 
                 <?php if ($dbConnected): ?>
                     <form method="POST">
+                        <input type="hidden" name="_token" value="<?= esc($_SESSION['migrate_csrf_token'] ?? '') ?>">
                         <input type="hidden" name="action" value="migrate">
                         <button type="submit" class="btn btn-primary">
-                            Mulai Migrasi & Seeding
+                            Mulai Migrasi &amp; Seeding
                         </button>
                     </form>
                 <?php endif; ?>
@@ -450,17 +470,17 @@ if ($isCli) {
                 
                 <?php if ($status === 'success'): ?>
                     <div class="warning-banner" style="background-color: #ecfdf5; border-color: #a7f3d0; color: #065f46;">
-                        <strong>🎉 Sukses!</strong> Migrasi dan pengisian database selesai dilakukan. Akun default telah terbuat:<br>
-                        • Admin: <code>admin@simrs.local</code> / Password: <code>Admin123!</code><br>
-                        • Dokter: <code>dokter@simrs.local</code> / Password: <code>Dokter123!</code>
+                        <strong>Sukses!</strong> Migrasi dan pengisian database selesai dilakukan. Akun default telah terbuat:<br>
+                        &bull; Admin: <code>admin@simrs.local</code> / Password: <code>Admin123!</code><br>
+                        &bull; Dokter: <code>dokter@simrs.local</code> / Password: <code>Dokter123!</code>
                     </div>
 
                     <div style="display: flex; flex-direction: column; gap: 12px;">
-                        <!-- Action to cleanup the installer for security -->
                         <form method="POST">
+                            <input type="hidden" name="_token" value="<?= esc($_SESSION['migrate_csrf_token'] ?? '') ?>">
                             <input type="hidden" name="action" value="cleanup">
                             <button type="submit" class="btn btn-success">
-                                Bersihkan Skrip & Buka Halaman Login
+                                Bersihkan Skrip &amp; Buka Halaman Login
                             </button>
                         </form>
                         <p style="text-align: center; margin: 0; font-size: 0.9rem; color: var(--text-muted);">
@@ -469,7 +489,7 @@ if ($isCli) {
                     </div>
                 <?php else: ?>
                     <div class="warning-banner" style="background-color: #fef2f2; border-color: #fca5a5; color: #991b1b;">
-                        <strong>❌ Terjadi Kesalahan!</strong> Proses migrasi berhenti di tengah jalan. Silakan periksa log di bawah untuk detail kesalahan.
+                        <strong>Terjadi Kesalahan!</strong> Proses migrasi berhenti di tengah jalan. Silakan periksa log di bawah untuk detail kesalahan.
                     </div>
                     <a href="migrate.php" class="btn btn-danger">Coba Ulang</a>
                 <?php endif; ?>

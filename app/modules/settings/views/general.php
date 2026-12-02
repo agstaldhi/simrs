@@ -1,27 +1,18 @@
-<?php
-/**
- * General Settings View
- * Sectioned settings with url-based tabs for high-contrast accessibility
- */
-?>
-
 <div class="settings-container mt-3">
-    <!-- Header Page -->
     <div class="page-header mb-4">
-        <h1 class="font-xl font-bold">⚙️ Pengaturan Sistem</h1>
+        <h1 class="font-xl font-bold">Pengaturan Sistem</h1>
         <p class="text-muted font-md">Kelola parameter global, profil rumah sakit, tarif billing, keamanan, dan setelan email sistem.</p>
     </div>
 
-    <!-- Tab Navigation -->
     <div class="tab-navigation mb-4" role="tablist" style="display: flex; gap: 8px; border-bottom: 2px solid #ddd; padding-bottom: 8px; flex-wrap: wrap;">
         <?php
         $tabs = [
-            'general' => '⚙️ Umum',
-            'business' => '🏥 Profil RS',
-            'billing' => '💳 Billing & Pajak',
-            'security' => '🔒 Keamanan',
-            'email' => '📧 Email / SMTP',
-            'backup' => '💾 Backup Otomatis'
+            'general' => 'Umum',
+            'business' => 'Profil RS',
+            'billing' => 'Billing & Pajak',
+            'security' => 'Keamanan',
+            'email' => 'Email / SMTP',
+            'backup' => 'Backup Otomatis'
         ];
         foreach ($tabs as $key => $label):
             $isActive = ($activeTab === $key);
@@ -213,7 +204,8 @@
                     <div class="form-group mb-3">
                         <label for="smtp_password" class="font-md font-bold mb-1 d-block">SMTP Password</label>
                         <input type="password" id="smtp_password" name="settings[smtp_password]" 
-                               value="<?= e($settings['email']['smtp_password']['setting_value'] ?? '') ?>" 
+                               value="" autocomplete="new-password"
+                               placeholder="<?= !empty($settings['email']['smtp_password']['setting_value']) ? '•••••••• (Kosongkan jika tidak ingin mengubah)' : 'Masukkan SMTP Password' ?>"
                                class="form-control form-control-accessible" style="width: 100%; max-width: 400px;">
                     </div>
 
@@ -283,10 +275,9 @@
                     </div>
                 <?php endif; ?>
 
-                <!-- Form Submit and Actions -->
                 <div class="form-actions mt-4 pt-3 border-top" style="display: flex; gap: 12px;">
                     <button type="submit" class="btn btn-primary btn-accessible-lg font-md" style="padding: 12px 30px;">
-                        💾 Simpan Perubahan
+                        Simpan Perubahan
                     </button>
                     <a href="<?= url('dashboard') ?>" class="btn btn-light btn-accessible-lg font-md" style="padding: 12px 30px; text-decoration: none; display: inline-block; line-height: 24px; text-align: center;">
                         Batal

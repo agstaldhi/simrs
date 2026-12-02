@@ -26,7 +26,7 @@ function getActionBadgeStyle($action)
         case 'remove':
             return 'background-color: #fff5f5; color: #c92a2a; border: 1px solid #ffc9c9;';
         case 'login':
-            return 'background-color: #e7f5ff; color: #1c7ed6; border: 1px solid #a5d8ff;';
+            return 'background-color: var(--color-brand-primary-wash); color: var(--color-brand-primary-hover); border: 1px solid var(--color-brand-primary-tint);';
         case 'logout':
             return 'background-color: #f8f9fa; color: #495057; border: 1px solid #e9ecef;';
         case 'backup':
@@ -38,13 +38,11 @@ function getActionBadgeStyle($action)
 ?>
 
 <div class="audit-container mt-3">
-    <!-- Page Header -->
     <div class="page-header mb-4">
-        <h1 class="font-xl font-bold">🔍 Jejak Audit Keamanan (Audit Trail)</h1>
+        <h1 class="font-xl font-bold">Jejak Audit Keamanan (Audit Trail)</h1>
         <p class="text-muted font-md">Memantau riwayat aktivitas transaksi medis, perubahan konfigurasi, dan aktivitas login pengguna SIMRS demi kepatuhan regulasi data rekam medis.</p>
     </div>
 
-    <!-- Filters -->
     <div class="card accessible-card mt-4 mb-4">
         <div class="card-body">
             <form action="<?= url('settings/audit') ?>" method="GET" class="row align-items-end" style="display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap;">
@@ -76,10 +74,10 @@ function getActionBadgeStyle($action)
                 </div>
 
                 <div class="form-group" style="display: flex; gap: 8px; margin-bottom: 0;">
-                    <button type="submit" class="btn btn-primary font-bold font-md" style="padding: 10px 20px; height: 40px; border-radius: 4px; background-color: #007bff; border: none; color: #fff; cursor: pointer;">
-                        🔍 Filter
+                    <button type="submit" class="btn btn-primary btn-sm">
+                        Filter
                     </button>
-                    <a href="<?= url('settings/audit') ?>" class="btn btn-light font-bold font-md" style="padding: 10px 20px; height: 40px; border: 1px solid #ccc; text-decoration: none; text-align: center; color: #333; line-height: 20px; border-radius: 4px; background-color: #f8f9fa;">
+                    <a href="<?= url('settings/audit') ?>" class="btn btn-secondary btn-sm">
                         Reset
                     </a>
                 </div>
@@ -87,12 +85,11 @@ function getActionBadgeStyle($action)
         </div>
     </div>
 
-    <!-- Audit Logs Listing Table -->
     <div class="card shadow-sm">
         <div class="card-header bg-light" style="padding: 16px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
-            <h2 class="font-md font-bold text-primary mb-0">📜 Catatan Aktivitas Sistem</h2>
+            <h2 class="font-md font-bold text-primary mb-0">Catatan Aktivitas Sistem</h2>
             <span class="badge badge-light text-muted font-sm" style="font-size: 13px; font-weight: normal; padding: 4px 8px; border: 1px solid #dee2e6; border-radius: 4px;">
-                Total Log Ditemukan: <strong><?= number_format($totalRecords) ?></strong> baris
+                Total Log Ditemukan: <strong><?= number_format((float) ($totalRecords ?? 0)) ?></strong> baris
             </span>
         </div>
         <div class="card-body p-0">
@@ -175,7 +172,7 @@ function getActionBadgeStyle($action)
         <?php if ($totalPages > 1): ?>
             <div class="card-footer bg-light p-3" style="display: flex; justify-content: space-between; align-items: center; border-top: 1px solid #dee2e6; flex-wrap: wrap; gap: 12px;">
                 <div class="text-muted font-sm">
-                    Menampilkan Halaman <strong><?= $currentPage ?></strong> dari <strong><?= $totalPages ?></strong> (Total <strong><?= number_format($totalRecords) ?></strong> log)
+                    Menampilkan Halaman <strong><?= $currentPage ?></strong> dari <strong><?= $totalPages ?></strong> (Total <strong><?= number_format((float) ($totalRecords ?? 0)) ?></strong> log)
                 </div>
                 <div style="display: flex; gap: 4px;">
                     <?php 
@@ -189,7 +186,7 @@ function getActionBadgeStyle($action)
                     
                     if ($currentPage > 1): 
                     ?>
-                        <a href="<?= $getPageUrl($currentPage - 1) ?>" class="btn btn-sm btn-outline-primary" style="padding: 6px 12px; font-weight: bold; text-decoration: none; border: 1px solid #007bff; border-radius: 4px; color: #007bff; background-color: #fff;">&laquo; Prev</a>
+                        <a href="<?= $getPageUrl($currentPage - 1) ?>" class="btn btn-sm btn-outline-primary">&laquo; Prev</a>
                     <?php endif; ?>
 
                     <?php 
@@ -197,11 +194,11 @@ function getActionBadgeStyle($action)
                     $endPage = min($totalPages, $currentPage + 2);
                     for ($p = $startPage; $p <= $endPage; $p++): 
                     ?>
-                        <a href="<?= $getPageUrl($p) ?>" class="btn btn-sm <?= $p == $currentPage ? 'btn-primary' : 'btn-outline-primary' ?>" style="padding: 6px 12px; font-weight: bold; text-decoration: none; border: 1px solid #007bff; border-radius: 4px; <?= $p == $currentPage ? 'background-color: #007bff; color: #fff;' : 'background-color: #fff; color: #007bff;' ?>"><?= $p ?></a>
+                        <a href="<?= $getPageUrl($p) ?>" class="btn btn-sm <?= $p == $currentPage ? 'btn-primary' : 'btn-outline-primary' ?>"><?= $p ?></a>
                     <?php endfor; ?>
 
                     <?php if ($currentPage < $totalPages): ?>
-                        <a href="<?= $getPageUrl($currentPage + 1) ?>" class="btn btn-sm btn-outline-primary" style="padding: 6px 12px; font-weight: bold; text-decoration: none; border: 1px solid #007bff; border-radius: 4px; color: #007bff; background-color: #fff;">Next &raquo;</a>
+                        <a href="<?= $getPageUrl($currentPage + 1) ?>" class="btn btn-sm btn-outline-primary">Next &raquo;</a>
                     <?php endif; ?>
                 </div>
             </div>

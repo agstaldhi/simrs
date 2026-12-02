@@ -9,52 +9,163 @@
 class DashboardController extends Controller
 {
 
-    /**
-     * Show dashboard
-     */
     public function index()
     {
         $this->requireAuth();
 
         $user = $this->getCurrentUser();
-
-        // Get statistics based on user role
         $stats = $this->getStatistics($user);
+        $overview = $this->isPatientOnlyUser() ? [] : $this->getOperationalOverview();
 
         $data = [
             'title' => 'Dashboard - SIMRS',
             'user' => $user,
-            'stats' => $stats
+            'stats' => $stats,
+            'overview' => $overview
         ];
 
         $this->view('dashboard/views/index', $data);
     }
 
-    /**
-     * Get statistics based on user role
-     * 
-     * @param array $user Current user data
-     * @return array
-     */
+    protected function getOperationalOverview(): array
+    {
+        $bedSummary = Database::fetchOne(
+            "SELECT COALESCE(SUM(capacity), 0) AS total_beds,
+                    COALESCE(SUM(available_beds), 0) AS available_beds
+             FROM rooms
+             WHERE is_active = 1 AND type IN ('inpatient', 'icu')"
+        ) ?: ['total_beds' => 0, 'available_beds' => 0];
+
+        $totalBeds = (int) ($bedSummary['total_beds'] ?? 0);
+        $availBeds = (int) ($bedSummary['available_beds'] ?? 0);
+        $occupiedBeds = max(0, $totalBeds - $availBeds);
+        $occupancyPct = $totalBeds > 0 ? (int) round(($occupiedBeds / $totalBeds) * 100) : 0;
+
+        $rooms = Database::fetchAll(
+            "SELECT code, name, type, capacity, available_beds
+             FROM rooms
+             WHERE is_active = 1 AND type IN ('inpatient', 'icu', 'emergency')
+             ORDER BY FIELD(type, 'icu', 'emergency', 'inpatient'), available_beds ASC
+             LIMIT 6"
+        );
+
+        // 7-day patient visit trend
+        $trendRows = Database::fetchAll(
+            "SELECT DATE(visit_date) AS visit_day, COUNT(*) AS total
+             FROM patient_visits
+             WHERE visit_date >= DATE_SUB(CURDATE(), INTERVAL 6 DAY)
+             GROUP BY DATE(visit_date)
+             ORDER BY visit_day ASC"
+        );
+        $trendMap = [];
+        foreach ($trendRows as $r) {
+            $trendMap[$r['visit_day']] = (int) $r['total'];
+        }
+        $visitTrend = [];
+        for ($i = 6; $i >= 0; $i--) {
+            $d = date('Y-m-d', strtotime("-{$i} days"));
+            $visitTrend[] = [
+                'date' => $d,
+                'label' => date('d/m', strtotime($d)),
+                'count' => $trendMap[$d] ?? 0,
+            ];
+        }
+
+        // Patient insurance / payer mix
+        $payerRows = Database::fetchAll(
+            "SELECT insurance_type, COUNT(*) AS total
+             FROM patients
+             WHERE is_active = 1
+             GROUP BY insurance_type"
+        );
+        $payerMap = ['umum' => 0, 'bpjs' => 0, 'asuransi_swasta' => 0];
+        foreach ($payerRows as $p) {
+            $key = (string) ($p['insurance_type'] ?? 'umum');
+            $payerMap[$key] = (int) $p['total'];
+        }
+
+        // Latest queues today (or latest registered)
+        $recentQueues = Database::fetchAll(
+            "SELECT q.id, q.queue_date, q.queue_number, q.queue_type, q.status,
+                    pt.medical_record_number, pt.full_name AS patient_name,
+                    pl.code AS polyclinic_code, pl.name AS polyclinic_name,
+                    u.full_name AS doctor_name
+             FROM queues q
+             INNER JOIN patients pt ON q.patient_id = pt.id
+             INNER JOIN polyclinics pl ON q.polyclinic_id = pl.id
+             LEFT JOIN doctors d ON q.doctor_id = d.id
+             LEFT JOIN users u ON d.user_id = u.id
+             WHERE q.queue_date = CURDATE()
+             ORDER BY q.id DESC
+             LIMIT 8"
+        );
+
+        $lowStock = [];
+        try {
+            $lowStock = Database::fetchAll(
+                "SELECT code, name, total_stock, minimum_stock, stock_status, days_to_expire
+                 FROM v_medicine_stock_current
+                 WHERE stock_status IN ('low_stock', 'out_of_stock') OR (days_to_expire IS NOT NULL AND days_to_expire <= 60)
+                 ORDER BY total_stock ASC
+                 LIMIT 5"
+            );
+        } catch (Throwable $e) {
+            $lowStock = [];
+        }
+
+        $todayDay = strtolower(date('l'));
+        $todaySchedules = Database::fetchAll(
+            "SELECT ds.start_time, ds.end_time, ds.quota,
+                    u.full_name AS doctor_name, pl.name AS polyclinic_name
+             FROM doctor_schedules ds
+             INNER JOIN doctors d ON ds.doctor_id = d.id AND d.is_active = 1
+             INNER JOIN users u ON d.user_id = u.id
+             INNER JOIN polyclinics pl ON ds.polyclinic_id = pl.id
+             WHERE ds.is_active = 1 AND ds.day_of_week = ?
+             ORDER BY ds.start_time ASC
+             LIMIT 6",
+            [$todayDay]
+        );
+
+        $onlineBookingsToday = (int) (Database::fetchOne(
+            "SELECT COUNT(*) AS total FROM appointments
+             WHERE booking_method = 'online' AND appointment_date = CURDATE() AND status NOT IN ('cancelled')"
+        )['total'] ?? 0);
+
+        return [
+            'beds' => [
+                'total' => $totalBeds,
+                'available' => $availBeds,
+                'occupied' => $occupiedBeds,
+                'occupancy_pct' => $occupancyPct,
+                'rooms' => $rooms,
+            ],
+            'visit_trend' => $visitTrend,
+            'payer_mix' => $payerMap,
+            'recent_queues' => $recentQueues,
+            'low_stock' => $lowStock,
+            'today_schedules' => $todaySchedules,
+            'online_bookings_today' => $onlineBookingsToday,
+            'satusehat_enabled' => (bool) config('satusehat.enabled', false),
+            'bpjs_enabled' => (bool) config('bpjs.enabled', false),
+        ];
+    }
+
     protected function getStatistics($user)
     {
         $stats = [];
 
-        // Common statistics for all roles
         $stats['today'] = date('d F Y');
         $stats['current_time'] = date('H:i');
 
-        // Get today's visits
         $stats['today_visits'] = Database::fetchOne(
             "SELECT COUNT(*) as count FROM patient_visits WHERE DATE(visit_date) = CURDATE()"
         )['count'] ?? 0;
 
-        // Get today's queue
         $stats['today_queue'] = Database::fetchOne(
             "SELECT COUNT(*) as count FROM queues WHERE queue_date = CURDATE() AND status = 'waiting'"
         )['count'] ?? 0;
 
-        // Role-specific statistics
         if (in_array('admin', $user['roles'])) {
             $stats = array_merge($stats, $this->getAdminStats());
         } elseif (in_array('doctor', $user['roles'])) {
@@ -74,11 +185,6 @@ class DashboardController extends Controller
         return $stats;
     }
 
-    /**
-     * Get admin statistics
-     * 
-     * @return array
-     */
     protected function getAdminStats()
     {
         return [
@@ -110,15 +216,8 @@ class DashboardController extends Controller
         ];
     }
 
-    /**
-     * Get doctor statistics
-     * 
-     * @param int $userId User ID
-     * @return array
-     */
     protected function getDoctorStats($userId)
     {
-        // Get doctor ID
         $doctor = Database::fetchOne("SELECT id FROM doctors WHERE user_id = ?", [$userId]);
 
         if (!$doctor) {
@@ -153,11 +252,6 @@ class DashboardController extends Controller
         ];
     }
 
-    /**
-     * Get nurse statistics
-     * 
-     * @return array
-     */
     protected function getNurseStats()
     {
         return [
@@ -173,11 +267,6 @@ class DashboardController extends Controller
         ];
     }
 
-    /**
-     * Get receptionist statistics
-     * 
-     * @return array
-     */
     protected function getReceptionistStats()
     {
         return [
@@ -191,11 +280,6 @@ class DashboardController extends Controller
         ];
     }
 
-    /**
-     * Get lab statistics
-     * 
-     * @return array
-     */
     protected function getLabStats()
     {
         return [
@@ -214,11 +298,6 @@ class DashboardController extends Controller
         ];
     }
 
-    /**
-     * Get pharmacy statistics
-     * 
-     * @return array
-     */
     protected function getPharmacyStats()
     {
         return [
@@ -238,11 +317,6 @@ class DashboardController extends Controller
         ];
     }
 
-    /**
-     * Get cashier statistics
-     * 
-     * @return array
-     */
     protected function getCashierStats()
     {
         return [
@@ -262,9 +336,6 @@ class DashboardController extends Controller
         ];
     }
 
-    /**
-     * Get recent activities
-     */
     public function recentActivities()
     {
         $this->requireAuth();
@@ -280,9 +351,6 @@ class DashboardController extends Controller
         ]);
     }
 
-    /**
-     * Show user profile
-     */
     public function profile()
     {
         $this->requireAuth();
@@ -297,9 +365,6 @@ class DashboardController extends Controller
         $this->view('dashboard/views/profile', $data);
     }
 
-    /**
-     * Update user profile
-     */
     public function updateProfile()
     {
         $this->requireAuth();
@@ -315,7 +380,6 @@ class DashboardController extends Controller
         $email = $this->post('email');
         $phone = $this->post('phone');
 
-        // Validation
         $errors = $this->validate([
             'full_name' => $fullName,
             'email' => $email,
@@ -331,6 +395,15 @@ class DashboardController extends Controller
             $this->redirect('profile');
         }
 
+        $existingEmail = Database::fetchOne(
+            "SELECT id FROM users WHERE email = ? AND id != ? LIMIT 1",
+            [$email, $userId]
+        );
+        if ($existingEmail) {
+            $this->setFlash('error', 'Email sudah digunakan oleh akun lain.');
+            $this->redirect('profile');
+        }
+
         try {
             Database::update('users', [
                 'full_name' => $fullName,
@@ -339,11 +412,9 @@ class DashboardController extends Controller
                 'updated_at' => date('Y-m-d H:i:s')
             ], ['id' => $userId]);
 
-            // Update session
             $_SESSION['full_name'] = $fullName;
             $_SESSION['email'] = $email;
 
-            // Log audit
             $this->logAudit('update', 'auth', 'users', $userId, 'Update profil pribadi');
 
             $this->setFlash('success', 'Profil berhasil diperbarui');

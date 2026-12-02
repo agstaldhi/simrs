@@ -9,12 +9,8 @@
 class AuthController extends Controller
 {
 
-    /**
-     * Show login form
-     */
     public function login()
     {
-        // Redirect if already logged in
         if (Auth::check()) {
             $this->redirect('dashboard');
         }
@@ -27,24 +23,18 @@ class AuthController extends Controller
         $this->view('auth/views/login', $data, false);
     }
 
-    /**
-     * Process login
-     */
     public function doLogin()
     {
         if (!isPost()) {
             $this->redirect('auth/login');
         }
 
-        // Validate CSRF
         $this->requireCsrf();
 
-        // Get input
         $username = $this->post('username');
         $password = $this->post('password');
         $remember = $this->post('remember');
 
-        // Validation
         $errors = $this->validate([
             'username' => $username,
             'password' => $password
@@ -59,11 +49,9 @@ class AuthController extends Controller
             $this->redirect('auth/login');
         }
 
-        // Attempt login
         $result = Auth::attempt($username, $password);
 
         if ($result['success']) {
-            // Check for intended URL
             $intendedUrl = Session::get('intended_url', 'dashboard');
             Session::remove('intended_url');
 
@@ -76,9 +64,6 @@ class AuthController extends Controller
         }
     }
 
-    /**
-     * Logout
-     */
     public function logout()
     {
         Auth::logout();
@@ -86,9 +71,6 @@ class AuthController extends Controller
         $this->redirect('auth/login');
     }
 
-    /**
-     * Show forgot password form
-     */
     public function forgotPassword()
     {
         if (Auth::check()) {
@@ -102,9 +84,6 @@ class AuthController extends Controller
         $this->view('auth/views/forgot-password', $data, false);
     }
 
-    /**
-     * Process forgot password
-     */
     public function doForgotPassword()
     {
         if (!isPost()) {
@@ -115,7 +94,6 @@ class AuthController extends Controller
 
         $email = $this->post('email');
 
-        // Validation
         $errors = $this->validate([
             'email' => $email
         ], [
@@ -128,30 +106,15 @@ class AuthController extends Controller
             $this->redirect('auth/forgot-password');
         }
 
-        // Generate reset token
-        $token = Auth::generatePasswordResetToken($email);
-
-        if ($token) {
-            // In production, send email with reset link
-            // For now, just show success message
-
-            // Example reset link:
-            $resetLink = url('auth/reset-password?token=' . $token);
-
-            // TODO: Send email
-            // Mail::send($email, 'Password Reset', $resetLink);
-
-            $this->setFlash('success', 'Link reset password telah dikirim ke email Anda');
-        } else {
-            $this->setFlash('error', 'Email tidak ditemukan');
-        }
+        // Mail transport is not configured in this installation; avoid claiming an email was sent
+        $this->setFlash(
+            'error',
+            'Layanan pengiriman email reset password belum dikonfigurasi. Silakan hubungi administrator sistem untuk reset password.'
+        );
 
         $this->redirect('auth/forgot-password');
     }
 
-    /**
-     * Show reset password form
-     */
     public function resetPassword()
     {
         $token = $this->get('token');
@@ -161,7 +124,6 @@ class AuthController extends Controller
             $this->redirect('auth/forgot-password');
         }
 
-        // Verify token
         $user = Auth::verifyPasswordResetToken($token);
 
         if (!$user) {
@@ -177,9 +139,6 @@ class AuthController extends Controller
         $this->view('auth/views/reset-password', $data, false);
     }
 
-    /**
-     * Process reset password
-     */
     public function doResetPassword()
     {
         if (!isPost()) {
@@ -192,7 +151,6 @@ class AuthController extends Controller
         $password = $this->post('password');
         $passwordConfirm = $this->post('password_confirm');
 
-        // Validation
         $errors = $this->validate([
             'password' => $password,
             'password_confirm' => $passwordConfirm
@@ -207,7 +165,6 @@ class AuthController extends Controller
             $this->redirect('auth/reset-password?token=' . $token);
         }
 
-        // Reset password
         $result = Auth::resetPassword($token, $password);
 
         if ($result) {
@@ -219,9 +176,6 @@ class AuthController extends Controller
         }
     }
 
-    /**
-     * Change password (for logged in users)
-     */
     public function changePassword()
     {
         $this->requireAuth();
@@ -233,9 +187,6 @@ class AuthController extends Controller
         $this->view('auth/views/change-password', $data);
     }
 
-    /**
-     * Process change password
-     */
     public function doChangePassword()
     {
         $this->requireAuth();
@@ -250,7 +201,6 @@ class AuthController extends Controller
         $newPassword = $this->post('new_password');
         $newPasswordConfirm = $this->post('new_password_confirm');
 
-        // Validation
         $errors = $this->validate([
             'current_password' => $currentPassword,
             'new_password' => $newPassword,
@@ -266,24 +216,20 @@ class AuthController extends Controller
             $this->redirect('auth/change-password');
         }
 
-        // Get current user
         $userId = Auth::id();
         $user = Database::fetchOne("SELECT * FROM users WHERE id = ?", [$userId]);
 
-        // Verify current password
         if (!Auth::verifyPassword($currentPassword, $user['password'])) {
             $this->setFlash('error', 'Password lama tidak sesuai');
             $this->redirect('auth/change-password');
         }
 
-        // Update password
         $hashedPassword = Auth::hashPassword($newPassword);
         Database::update('users', [
             'password' => $hashedPassword,
             'updated_at' => date('Y-m-d H:i:s')
         ], ['id' => $userId]);
 
-        // Log audit
         $this->logAudit('update', 'auth', 'users', $userId, 'Ubah password');
 
         $this->setFlash('success', 'Password berhasil diubah');

@@ -11,16 +11,10 @@ class PatientModel extends Model
     protected $table = 'patients';
     protected $primaryKey = 'id';
 
-    /**
-     * Search patients by multiple criteria
-     * 
-     * @param string $query Search query
-     * @param int $page Page number
-     * @param int $perPage Items per page
-     * @return array
-     */
     public function search($query, $page = 1, $perPage = 20)
     {
+        $page = max(1, (int) $page);
+        $perPage = max(1, (int) $perPage);
         $offset = ($page - 1) * $perPage;
 
         // Search by MRN, NIK (hash lookup), name, or phone
@@ -70,33 +64,16 @@ class PatientModel extends Model
         ];
     }
 
-    /**
-     * Get patient by medical record number
-     * 
-     * @param string $mrn Medical record number
-     * @return array|false
-     */
     public function getByMRN($mrn)
     {
         return $this->findOne(['medical_record_number' => $mrn]);
     }
 
-    /**
-     * Get patient by NIK
-     * 
-     * @param string $nik NIK
-     * @return array|false
-     */
     public function getByNIK($nik)
     {
         return $this->findOne(['nik' => $nik]);
     }
 
-    /**
-     * Get patient statistics
-     * 
-     * @return array
-     */
     public function getStatistics()
     {
         return [
@@ -115,12 +92,6 @@ class PatientModel extends Model
         ];
     }
 
-    /**
-     * Get patient with visits
-     * 
-     * @param int $id Patient ID
-     * @return array|false
-     */
     public function getWithVisits($id)
     {
         $patient = $this->find($id);
@@ -153,32 +124,16 @@ class PatientModel extends Model
         return $patient;
     }
 
-    /**
-     * Get active patients count
-     * 
-     * @return int
-     */
     public function getActiveCount()
     {
         return $this->count(['is_active' => 1]);
     }
 
-    /**
-     * Get patients by insurance type
-     * 
-     * @param string $insuranceType Insurance type
-     * @return array
-     */
     public function getByInsuranceType($insuranceType)
     {
         return $this->findAll(['insurance_type' => $insuranceType, 'is_active' => 1]);
     }
 
-    /**
-     * Get birthday patients this month
-     * 
-     * @return array
-     */
     public function getBirthdayThisMonth()
     {
         $sql = "SELECT * FROM {$this->table}
@@ -190,10 +145,7 @@ class PatientModel extends Model
         return array_map([$this, 'decryptPatient'], $data);
     }
 
-    // ==========================================
-    // OVERRIDES & CRYPTO HELPERS FOR UU PDP
-    // ==========================================
-
+    // Overrides and crypto helpers for UU PDP compliance
     public function find($id)
     {
         $patient = parent::find($id);
@@ -213,6 +165,16 @@ class PatientModel extends Model
         return $patient ? $this->decryptPatient($patient) : false;
     }
 
+    public function count($conditions = [])
+    {
+        return parent::count($this->hashConditions($conditions));
+    }
+
+    public function exists($conditions)
+    {
+        return parent::exists($this->hashConditions($conditions));
+    }
+
     public function create($data)
     {
         $data = $this->encryptPatient($data);
@@ -225,25 +187,31 @@ class PatientModel extends Model
         return parent::update($id, $data);
     }
 
-    /**
-     * Encrypt sensitive fields and generate search hashes
-     */
     private function encryptPatient($data)
     {
-        if (isset($data['nik'])) {
-            $data['nik_hash'] = Crypt::hash($data['nik']);
-            $data['nik'] = Crypt::encrypt($data['nik']);
+        if (array_key_exists('nik', $data)) {
+            $nik = trim((string) ($data['nik'] ?? ''));
+            if ($nik === '') {
+                $data['nik'] = null;
+                $data['nik_hash'] = null;
+            } else {
+                $data['nik_hash'] = Crypt::hash($nik);
+                $data['nik'] = Crypt::encrypt($nik);
+            }
         }
-        if (isset($data['insurance_number'])) {
-            $data['insurance_number_hash'] = Crypt::hash($data['insurance_number']);
-            $data['insurance_number'] = Crypt::encrypt($data['insurance_number']);
+        if (array_key_exists('insurance_number', $data)) {
+            $ins = trim((string) ($data['insurance_number'] ?? ''));
+            if ($ins === '') {
+                $data['insurance_number'] = null;
+                $data['insurance_number_hash'] = null;
+            } else {
+                $data['insurance_number_hash'] = Crypt::hash($ins);
+                $data['insurance_number'] = Crypt::encrypt($ins);
+            }
         }
         return $data;
     }
 
-    /**
-     * Decrypt sensitive patient fields
-     */
     public function decryptPatient($data)
     {
         if (empty($data)) return $data;
@@ -257,9 +225,6 @@ class PatientModel extends Model
         return $data;
     }
 
-    /**
-     * Map search conditions (for NIK / BPJS number) to search hashes
-     */
     private function hashConditions($conditions)
     {
         if (isset($conditions['nik'])) {

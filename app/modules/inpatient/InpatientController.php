@@ -8,21 +8,15 @@ class InpatientController extends Controller
 {
     private $inpatientModel;
 
-    /**
-     * Constructor - Instantiate InpatientModel
-     */
     public function __construct()
     {
         $this->inpatientModel = $this->model('Inpatient');
     }
 
-    /**
-     * Inpatient Dashboard
-     */
     public function index()
     {
         $this->requireAuth();
-        $this->requirePermission('patients.view'); // Reuse patients.view for simplicity
+        $this->requirePermission('patients.view');
 
         $admissions = $this->inpatientModel->getActiveAdmissions();
         $stats = $this->inpatientModel->getInpatientStats();
@@ -36,9 +30,6 @@ class InpatientController extends Controller
         $this->view('inpatient/views/index', $data);
     }
 
-    /**
-     * Bed occupancy and availability status
-     */
     public function beds()
     {
         $this->requireAuth();
@@ -56,19 +47,15 @@ class InpatientController extends Controller
         $this->view('inpatient/views/beds', $data);
     }
 
-    /**
-     * Show create inpatient admission form
-     */
     public function create()
     {
         $this->requireAuth();
         $this->requirePermission('patients.create');
 
-        // Load active patients (not already in rawat inap)
         $patientModel = $this->model('Patient');
         $patients = $patientModel->findAll(['is_active' => 1], 'full_name ASC');
 
-        // Filter out patients who are currently hospitalized
+        // Exclude patients who already have an active inpatient admission
         $activeVisits = $this->inpatientModel->getActiveAdmissions();
         $hospitalizedPatientIds = array_column($activeVisits, 'patient_id');
         $availablePatients = [];
@@ -78,7 +65,6 @@ class InpatientController extends Controller
             }
         }
 
-        // Load available rooms (inpatient, capacity > 0, available beds > 0)
         $rooms = Database::fetchAll(
             "SELECT * FROM rooms 
              WHERE type IN ('inpatient', 'icu', 'emergency') 
@@ -87,7 +73,6 @@ class InpatientController extends Controller
              ORDER BY building ASC, floor ASC, name ASC"
         );
 
-        // Load active doctors
         $doctors = Database::fetchAll(
             "SELECT d.id, u.full_name as doctor_name, d.specialization 
              FROM doctors d
@@ -106,9 +91,6 @@ class InpatientController extends Controller
         $this->view('inpatient/views/create', $data);
     }
 
-    /**
-     * Store inpatient admission
-     */
     public function store()
     {
         $this->requireAuth();
@@ -128,7 +110,6 @@ class InpatientController extends Controller
             'notes' => $this->post('notes')
         ];
 
-        // Validation
         $errors = $this->validate($input, [
             'patient_id' => 'required',
             'room_id' => 'required',
@@ -147,7 +128,6 @@ class InpatientController extends Controller
         try {
             $visitId = $this->inpatientModel->admitPatient($input);
 
-            // Log Audit
             $this->logAudit(
                 'admit',
                 'inpatient',
@@ -167,15 +147,13 @@ class InpatientController extends Controller
         }
     }
 
-    /**
-     * Inpatient Admission Detail / SOAP & Nursing Notes History
-     * 
-     * @param int $id Visit ID
-     */
     public function detail($id)
     {
         $this->requireAuth();
         $this->requirePermission('patients.view_detail');
+        if (!$this->hasPermission('medical_records.view') && !$this->hasPermission('medical_records.create')) {
+            $this->denyForbidden();
+        }
 
         $admission = $this->inpatientModel->getAdmissionDetail($id);
 
@@ -184,17 +162,17 @@ class InpatientController extends Controller
             $this->redirect('inpatient');
         }
 
-        // Get medical records (SOAP Dokter)
         $medicalRecords = Database::fetchAll(
-            "SELECT mr.*, u.full_name as doctor_name
+            "SELECT mr.*, COALESCE(ud.full_name, u.full_name, 'Dokter') as doctor_name
              FROM medical_records mr
-             JOIN users u ON mr.created_by = u.id
+             LEFT JOIN doctors d ON mr.doctor_id = d.id
+             LEFT JOIN users ud ON d.user_id = ud.id
+             LEFT JOIN users u ON mr.created_by = u.id
              WHERE mr.visit_id = ?
              ORDER BY mr.created_at DESC",
             [$id]
         );
 
-        // Get vital signs
         $vitalSigns = Database::fetchAll(
             "SELECT vs.*, u.full_name as nurse_name
              FROM vital_signs vs
@@ -204,26 +182,50 @@ class InpatientController extends Controller
             [$id]
         );
 
-        // Get nursing notes
         $nursingNotes = $this->inpatientModel->getNursingNotes($id);
+        $availableRooms = Database::fetchAll(
+            "SELECT id, code, name, type, available_beds, capacity
+             FROM rooms
+             WHERE is_active = 1 AND type IN ('inpatient', 'icu', 'emergency') AND available_beds > 0 AND id != ?
+             ORDER BY name ASC",
+            [(int) ($admission['room_id'] ?? 0)]
+        );
+        $bedTransfers = Database::fetchAll(
+            "SELECT bt.*, rf.name AS from_room_name, rt.name AS to_room_name, u.full_name AS transferred_by_name
+             FROM bed_transfers bt
+             LEFT JOIN rooms rf ON bt.from_room_id = rf.id
+             JOIN rooms rt ON bt.to_room_id = rt.id
+             LEFT JOIN users u ON bt.transferred_by = u.id
+             WHERE bt.visit_id = ?
+             ORDER BY bt.transferred_at DESC",
+            [$id]
+        );
+        $dischargeSummary = Database::fetchOne(
+            "SELECT ds.*, u.full_name AS created_by_name
+             FROM discharge_summaries ds
+             LEFT JOIN users u ON ds.created_by = u.id
+             WHERE ds.visit_id = ? LIMIT 1",
+            [$id]
+        );
 
         $data = [
             'title' => 'Detail Rawat Inap - SIMRS',
             'admission' => $admission,
             'medicalRecords' => $medicalRecords,
             'vitalSigns' => $vitalSigns,
-            'nursingNotes' => $nursingNotes
+            'nursingNotes' => $nursingNotes,
+            'availableRooms' => $availableRooms,
+            'bedTransfers' => $bedTransfers,
+            'dischargeSummary' => $dischargeSummary
         ];
 
         $this->view('inpatient/views/detail', $data);
     }
 
-    /**
-     * Store new nursing SOAP note
-     */
     public function storeNursingNote()
     {
         $this->requireAuth();
+        $this->requirePermission('medical_records.create');
 
         if (!isPost()) {
             $this->redirect('inpatient');
@@ -231,8 +233,16 @@ class InpatientController extends Controller
 
         $this->requireCsrf();
 
-        $visitId = $this->post('visit_id');
-        $patientId = $this->post('patient_id');
+        $visitId = (int) $this->post('visit_id');
+        $visit = Database::fetchOne(
+            "SELECT id, patient_id, visit_type, visit_status FROM patient_visits WHERE id = ?",
+            [$visitId]
+        );
+        if (!$visit || $visit['visit_type'] !== 'inpatient') {
+            $this->setFlash('error', 'Kunjungan rawat inap tidak ditemukan.');
+            $this->redirect('inpatient');
+        }
+        $patientId = (int) $visit['patient_id'];
 
         $input = [
             'visit_id' => $visitId,
@@ -250,7 +260,6 @@ class InpatientController extends Controller
         try {
             $this->inpatientModel->saveNursingNote($input);
 
-            // Log Audit
             $this->logAudit(
                 'create_nursing_note',
                 'inpatient',
@@ -259,7 +268,6 @@ class InpatientController extends Controller
                 'Catatan asuhan keperawatan baru ditambahkan untuk Visit ID: ' . $visitId
             );
 
-            // Dynamically insert a Vital Sign record if vital sign numbers are filled
             $bp_sys = $this->post('bp_systolic');
             $bp_dia = $this->post('bp_diastolic');
             $temp = $this->post('temperature');
@@ -287,15 +295,12 @@ class InpatientController extends Controller
         $this->redirect('inpatient/detail/' . $visitId);
     }
 
-    /**
-     * Discharge patient from rawat inap (Checkout)
-     * 
-     * @param int $id Visit ID
-     */
     public function discharge($id)
     {
         $this->requireAuth();
-        $this->requirePermission('patients.edit');
+        if (!$this->hasPermission('patients.edit') && !Auth::hasRole('doctor')) {
+            $this->denyForbidden();
+        }
 
         if (!isPost()) {
             $this->redirect('inpatient/detail/' . $id);
@@ -308,7 +313,6 @@ class InpatientController extends Controller
         try {
             $this->inpatientModel->dischargePatient($id, $notes);
 
-            // Log Audit
             $this->logAudit(
                 'discharge',
                 'inpatient',
@@ -324,5 +328,96 @@ class InpatientController extends Controller
         }
 
         $this->redirect('inpatient');
+    }
+
+    public function transferBed($id)
+    {
+        $this->requireAuth();
+        if (!$this->hasPermission('inpatient.admit') && !$this->hasPermission('patients.edit') && !Auth::hasRole('nurse')) {
+            $this->denyForbidden();
+        }
+        if (!isPost()) {
+            $this->redirect('inpatient/detail/' . (int) $id);
+        }
+        $this->requireCsrf();
+
+        $toRoomId = (int) $this->post('to_room_id', 0);
+        $reason = trim((string) $this->post('transfer_reason', ''));
+        if ($toRoomId <= 0 || $reason === '') {
+            $this->setFlash('error', 'Kamar tujuan dan alasan pindah kamar wajib diisi.');
+            $this->redirect('inpatient/detail/' . (int) $id);
+        }
+
+        try {
+            $this->inpatientModel->transferBed((int) $id, $toRoomId, $reason, Auth::id());
+            $this->logAudit('transfer_bed', 'inpatient', 'bed_transfers', (int) $id, "Pindah kamar ke Room ID {$toRoomId}: {$reason}");
+            $this->setFlash('success', 'Pasien berhasil dipindahkan ke kamar baru.');
+        } catch (Exception $e) {
+            $this->setFlash('error', 'Gagal memindahkan kamar: ' . $e->getMessage());
+        }
+
+        $this->redirect('inpatient/detail/' . (int) $id);
+    }
+
+    public function storeDischargeSummary($id)
+    {
+        $this->requireAuth();
+        if (!$this->hasPermission('inpatient.discharge') && !$this->hasPermission('medical_records.edit') && !Auth::hasRole('doctor')) {
+            $this->denyForbidden();
+        }
+        if (!isPost()) {
+            $this->redirect('inpatient/detail/' . (int) $id);
+        }
+        $this->requireCsrf();
+
+        $id = (int) $id;
+        $admission = Database::fetchOne("SELECT id, patient_id, doctor_id FROM patient_visits WHERE id = ? AND visit_type = 'inpatient'", [$id]);
+        if (!$admission) {
+            $this->setFlash('error', 'Admisi rawat inap tidak ditemukan.');
+            $this->redirect('inpatient');
+        }
+
+        $admDiag = trim((string) $this->post('admission_diagnosis', ''));
+        $disDiag = trim((string) $this->post('discharge_diagnosis', ''));
+        $icdCode = trim((string) $this->post('icd10_discharge_code', ''));
+        $condition = (string) $this->post('discharge_condition', 'membaik');
+        if ($admDiag === '' || $disDiag === '') {
+            $this->setFlash('error', 'Diagnosa masuk dan diagnosa pulang wajib diisi pada Resume Medis.');
+            $this->redirect('inpatient/detail/' . $id);
+        }
+        if (!in_array($condition, ['sembuh', 'membaik', 'belum_sembuh', 'aps', 'dirujuk', 'meninggal'], true)) {
+            $condition = 'membaik';
+        }
+
+        $payload = [
+            'visit_id' => $id,
+            'patient_id' => $admission['patient_id'],
+            'admission_diagnosis' => $admDiag,
+            'discharge_diagnosis' => $disDiag,
+            'icd10_discharge_code' => $icdCode !== '' ? $icdCode : null,
+            'procedures_performed' => trim((string) $this->post('procedures_performed', '')) ?: null,
+            'hospital_course' => trim((string) $this->post('hospital_course', '')) ?: null,
+            'discharge_condition' => $condition,
+            'take_home_medications' => trim((string) $this->post('take_home_medications', '')) ?: null,
+            'follow_up_instructions' => trim((string) $this->post('follow_up_instructions', '')) ?: null,
+            'follow_up_date' => $this->post('follow_up_date') ?: null,
+            'doctor_id' => $admission['doctor_id'],
+            'created_by' => Auth::id(),
+        ];
+
+        try {
+            $existing = Database::fetchOne("SELECT id FROM discharge_summaries WHERE visit_id = ?", [$id]);
+            if ($existing) {
+                Database::update('discharge_summaries', $payload, ['id' => $existing['id']]);
+            } else {
+                Database::insert('discharge_summaries', $payload);
+            }
+            $this->logAudit('save_discharge_summary', 'inpatient', 'discharge_summaries', $id, "Menyimpan Resume Medis rawat inap Visit #{$id}");
+            $this->setFlash('success', 'Resume Medis pasien berhasil disimpan.');
+        } catch (Exception $e) {
+            $this->setFlash('error', 'Gagal menyimpan Resume Medis: ' . $e->getMessage());
+        }
+
+        $this->redirect('inpatient/detail/' . $id);
     }
 }

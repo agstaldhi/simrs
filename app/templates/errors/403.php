@@ -1,107 +1,26 @@
-<?php
-
-/**
- * 403 Forbidden Error Page
- */
-?>
 <!DOCTYPE html>
 <html lang="id">
-
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>403 - Akses Ditolak</title>
+    <title>403 Akses Ditolak - SIMRS</title>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
     <link rel="stylesheet" href="<?= asset('css/style.css') ?>">
-    <style>
-        .error-page {
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            min-height: 100vh;
-            background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
-            padding: 20px;
-        }
-
-        .error-container {
-            text-align: center;
-            color: white;
-            max-width: 600px;
-        }
-
-        .error-code {
-            font-size: 120px;
-            font-weight: 700;
-            line-height: 1;
-            margin-bottom: 20px;
-            text-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
-        }
-
-        .error-title {
-            font-size: 32px;
-            margin-bottom: 16px;
-        }
-
-        .error-message {
-            font-size: 18px;
-            margin-bottom: 32px;
-            opacity: 0.9;
-        }
-
-        .error-actions {
-            display: flex;
-            gap: 16px;
-            justify-content: center;
-            flex-wrap: wrap;
-        }
-
-        .btn {
-            padding: 12px 24px;
-            border-radius: 8px;
-            font-weight: 500;
-            text-decoration: none;
-            transition: all 0.3s;
-        }
-
-        .btn-primary {
-            background: white;
-            color: #f5576c;
-        }
-
-        .btn-primary:hover {
-            transform: translateY(-2px);
-            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
-        }
-
-        .btn-secondary {
-            background: rgba(255, 255, 255, 0.2);
-            color: white;
-        }
-
-        .btn-secondary:hover {
-            background: rgba(255, 255, 255, 0.3);
-        }
-    </style>
 </head>
-
-<body>
-    <div class="error-page">
-        <div class="error-container">
-            <div class="error-code">403</div>
-            <h1 class="error-title">Akses Ditolak</h1>
-            <p class="error-message">
-                Maaf, Anda tidak memiliki izin untuk mengakses halaman ini.
-                Silakan hubungi administrator jika Anda merasa ini adalah kesalahan.
-            </p>
-            <div class="error-actions">
-                <a href="<?= url('dashboard') ?>" class="btn btn-primary">
-                    Kembali ke Dashboard
-                </a>
-                <a href="javascript:history.back()" class="btn btn-secondary">
-                    Halaman Sebelumnya
-                </a>
-            </div>
+<body class="error-shell">
+    <div class="error-card">
+        <div class="kpi-icon warning mx-auto mb-3" style="width: 56px; height: 56px; border-radius: 16px;">
+            <?= lucide_icon('shield-check', '', 28) ?>
+        </div>
+        <div class="font-monospace fw-bold text-warning mb-2" style="font-size: 2rem;">403</div>
+        <h1 class="h4 mb-2">Akses Ditolak</h1>
+        <p class="text-muted mb-4">
+            Peran akun Anda tidak memiliki izin untuk membuka halaman atau tindakan ini.
+        </p>
+        <div class="d-flex justify-content-center flex-wrap gap-2">
+            <a href="<?= url('dashboard') ?>" class="btn btn-primary">Ke Dashboard SIMRS</a>
+            <a href="<?= url('') ?>" class="btn btn-secondary">Website Rumah Sakit</a>
         </div>
     </div>
 </body>
-
 </html>

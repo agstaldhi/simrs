@@ -12,9 +12,6 @@ class HrController extends Controller
         $this->requireAuth();
     }
 
-    /**
-     * Display employees list
-     */
     public function employees()
     {
         $this->requirePermission('hr.view_employees');
@@ -23,23 +20,32 @@ class HrController extends Controller
         $status = $this->get('status', 'active');
         $action = $this->get('action', 'list');
 
-        $query = "SELECT * FROM v_employees_list WHERE 1=1";
+        $query = "SELECT e.id, e.employee_number, e.nik, e.full_name, e.gender, e.birth_date,
+                         TIMESTAMPDIFF(YEAR, e.birth_date, CURDATE()) AS age,
+                         e.position, d.name AS department_name, e.employment_type, e.employment_status,
+                         e.join_date, TIMESTAMPDIFF(YEAR, e.join_date, CURDATE()) AS years_of_service,
+                         e.mobile, e.email, e.license_number, e.license_expiry_date,
+                         u.username, u.is_active AS has_system_access
+                  FROM employees e
+                  LEFT JOIN departments d ON e.department_id = d.id
+                  LEFT JOIN users u ON e.user_id = u.id
+                  WHERE 1=1";
         $params = [];
 
         if (!empty($status)) {
-            $query .= " AND employment_status = ?";
+            $query .= " AND e.employment_status = ?";
             $params[] = $status;
         }
 
         if (!empty($search)) {
-            $query .= " AND (full_name LIKE ? OR employee_number LIKE ? OR position LIKE ? OR department_name LIKE ?)";
+            $query .= " AND (e.full_name LIKE ? OR e.employee_number LIKE ? OR e.position LIKE ? OR d.name LIKE ?)";
             $params[] = "%$search%";
             $params[] = "%$search%";
             $params[] = "%$search%";
             $params[] = "%$search%";
         }
 
-        $query .= " ORDER BY full_name ASC";
+        $query .= " ORDER BY e.full_name ASC";
         $employees = Database::fetchAll($query, $params);
 
         $departments = Database::fetchAll("SELECT id, name FROM departments ORDER BY name ASC");
@@ -65,20 +71,15 @@ class HrController extends Controller
         $this->view('hr/views/employees', $data);
     }
 
-    /**
-     * Display attendance records & allow daily self check-in/out
-     */
     public function attendance()
     {
         $this->requirePermission('hr.view_attendance');
 
-        // Check if there is an attendance action (check-in/check-out)
         if (isPost()) {
             $this->requireCsrf();
             $action = $this->post('action');
             $userId = Session::getUserId();
 
-            // Find employee record for the logged-in user
             $employee = Database::fetchOne("SELECT * FROM employees WHERE user_id = ?", [$userId]);
 
             if (!$employee) {
@@ -90,7 +91,6 @@ class HrController extends Controller
             $now = date('Y-m-d H:i:s');
 
             if ($action === 'check_in') {
-                // Check if already checked in today
                 $exists = Database::fetchOne(
                     "SELECT * FROM attendances WHERE employee_id = ? AND attendance_date = ?",
                     [$employee['id'], $today]
@@ -142,7 +142,6 @@ class HrController extends Controller
             $this->redirect('hr/attendance');
         }
 
-        // Get list of attendance today
         $search = $this->get('search', '');
         $query = "SELECT * FROM v_attendance_today WHERE 1=1";
         $params = [];
@@ -157,7 +156,6 @@ class HrController extends Controller
         $query .= " ORDER BY check_in_time DESC";
         $attendanceToday = Database::fetchAll($query, $params);
 
-        // Get logged-in user's attendance status for today
         $myAttendance = null;
         $employee = Database::fetchOne("SELECT * FROM employees WHERE user_id = ?", [Session::getUserId()]);
         if ($employee) {
@@ -180,9 +178,6 @@ class HrController extends Controller
         $this->view('hr/views/attendance', $data);
     }
 
-    /**
-     * Display shift schedules
-     */
     public function shifts()
     {
         $this->requirePermission('hr.view_shifts');
@@ -214,16 +209,12 @@ class HrController extends Controller
         $this->view('hr/views/shifts', $data);
     }
 
-    /**
-     * Display pending leaves & process leave requests (approvals)
-     */
     public function leaves()
     {
         $this->requirePermission('hr.view_leaves');
 
         $action = $this->get('action', 'list');
 
-        // Handle leaf approval/rejection
         if (isPost()) {
             $this->requirePermission('hr.manage_leaves');
             $this->requireCsrf();
@@ -264,10 +255,8 @@ class HrController extends Controller
             $this->redirect('hr/leaves');
         }
 
-        // Get list of pending leaves
         $pendingLeaves = Database::fetchAll("SELECT * FROM v_pending_leaves ORDER BY requested_at ASC");
 
-        // Get history of processed leaves
         $historyLeaves = Database::fetchAll(
             "SELECT l.*, e.full_name, e.employee_number, u.full_name AS approved_by_name 
              FROM leaves l
@@ -290,9 +279,6 @@ class HrController extends Controller
         $this->view('hr/views/leaves', $data);
     }
 
-    /**
-     * Store a new employee
-     */
     public function storeEmployee()
     {
         $this->requirePermission('hr.create_employee');
@@ -310,6 +296,8 @@ class HrController extends Controller
         $employmentStatus = $this->post('employment_status', 'active');
         $email = $this->post('email');
         $phone = $this->post('phone');
+        $licenseNumber = trim((string) $this->post('license_number', '')) ?: null;
+        $licenseExpiry = $this->post('license_expiry_date') ?: null;
 
         if (empty($fullName) || empty($nik) || empty($birthDate) || empty($position) || empty($joinDate)) {
             $this->setFlash('error', 'Nama lengkap, NIK, tanggal lahir, jabatan, dan tanggal masuk wajib diisi.');
@@ -333,6 +321,8 @@ class HrController extends Controller
                 'employment_status' => $employmentStatus,
                 'email' => $email,
                 'phone' => $phone,
+                'license_number' => $licenseNumber,
+                'license_expiry_date' => $licenseExpiry,
                 'created_by' => Session::getUserId(),
                 'created_at' => date('Y-m-d H:i:s')
             ];
@@ -348,9 +338,6 @@ class HrController extends Controller
         $this->redirect('hr/employees');
     }
 
-    /**
-     * Update an employee's data
-     */
     public function updateEmployee($id)
     {
         $this->requirePermission('hr.edit_employee');
@@ -374,6 +361,8 @@ class HrController extends Controller
         $employmentStatus = $this->post('employment_status', 'active');
         $email = $this->post('email');
         $phone = $this->post('phone');
+        $licenseNumber = trim((string) $this->post('license_number', '')) ?: null;
+        $licenseExpiry = $this->post('license_expiry_date') ?: null;
 
         if (empty($fullName) || empty($nik) || empty($birthDate) || empty($position) || empty($joinDate)) {
             $this->setFlash('error', 'Nama lengkap, NIK, tanggal lahir, jabatan, dan tanggal masuk wajib diisi.');
@@ -394,6 +383,8 @@ class HrController extends Controller
                 'employment_status' => $employmentStatus,
                 'email' => $email,
                 'phone' => $phone,
+                'license_number' => $licenseNumber,
+                'license_expiry_date' => $licenseExpiry,
                 'updated_at' => date('Y-m-d H:i:s')
             ], ['id' => $id]);
 
@@ -407,9 +398,6 @@ class HrController extends Controller
         $this->redirect('hr/employees');
     }
 
-    /**
-     * Delete an employee
-     */
     public function deleteEmployee($id)
     {
         $this->requirePermission('hr.delete_employee');
@@ -433,9 +421,6 @@ class HrController extends Controller
         $this->redirect('hr/employees');
     }
 
-    /**
-     * Store employee shift schedule
-     */
     public function storeShift()
     {
         $this->requirePermission('hr.manage_shifts');
@@ -482,9 +467,6 @@ class HrController extends Controller
         $this->redirect('hr/shifts');
     }
 
-    /**
-     * Delete employee shift schedule
-     */
     public function deleteShift($id)
     {
         $this->requirePermission('hr.manage_shifts');
@@ -507,9 +489,6 @@ class HrController extends Controller
         $this->redirect('hr/shifts');
     }
 
-    /**
-     * Store employee leave request
-     */
     public function storeLeave()
     {
         $this->requirePermission('hr.manage_leaves');
@@ -530,13 +509,14 @@ class HrController extends Controller
         try {
             $start = new DateTime($startDate);
             $end = new DateTime($endDate);
-            $interval = $start->diff($end);
-            $totalDays = $interval->days + 1;
 
-            if ($totalDays <= 0) {
+            if ($end < $start) {
                 $this->setFlash('error', 'Tanggal mulai harus sebelum atau sama dengan tanggal selesai.');
                 $this->redirect('hr/leaves?action=add');
             }
+
+            $interval = $start->diff($end);
+            $totalDays = $interval->days + 1;
 
             $leaveNumber = generateDocumentNumber('LV', 'leaves', 'leave_number');
 

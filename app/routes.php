@@ -5,8 +5,20 @@
  * Maps URL paths to ModuleControllers@method
  */
 
-// Rate limit group for login/auth request endpoints
+// Public Hospital Portal Routes (Accessible without login)
+$router->get('/', 'PublicSite@index');
+$router->get('/layanan', 'PublicSite@services');
+$router->get('/jadwal-dokter', 'PublicSite@doctors');
+$router->get('/daftar-online', 'PublicSite@booking');
+$router->get('/cek-antrean', 'PublicSite@queueStatus');
+$router->get('/privasi', 'PublicSite@privacy');
+$router->get('/syarat', 'PublicSite@terms');
+
+// Rate limit group for login/auth & public booking submit endpoints
 $router->group(['middleware' => 'rateLimit'], function($router) {
+    // Public Online Booking Submit
+    $router->post('/daftar-online/submit', 'PublicSite@submitBooking');
+
     // Auth Guest Routes
     $router->get('/auth/login', 'Auth@login');
     $router->post('/auth/do-login', 'Auth@doLogin');
@@ -19,11 +31,14 @@ $router->group(['middleware' => 'rateLimit'], function($router) {
 // Authenticated Routes (Requires active session)
 $router->group(['middleware' => 'auth'], function($router) {
     // Dashboard Routes
-    $router->get('/', 'Dashboard@index');
     $router->get('/dashboard', 'Dashboard@index');
     $router->get('/dashboard/recent-activities', 'Dashboard@recentActivities');
     $router->get('/profile', 'Dashboard@profile');
     $router->post('/profile/update', 'Dashboard@updateProfile');
+
+    // Integrasi SATUSEHAT & BPJS
+    $router->get('/integrasi', 'Integration@index');
+    $router->post('/integrasi/test', 'Integration@testConnection');
 
     // Auth Actions (Logged In)
     $router->get('/auth/logout', 'Auth@logout');
@@ -40,6 +55,18 @@ $router->group(['middleware' => 'auth'], function($router) {
     $router->post('/patient/update/{id}', 'Patient@update');
     $router->post('/patient/delete/{id}', 'Patient@delete');
     $router->get('/patient/search', 'Patient@search');
+    $router->post('/patient/allergy/store/{id}', 'Patient@storeAllergy');
+    $router->post('/patient/allergy/deactivate/{id}', 'Patient@deactivateAllergy');
+
+    // Emergency (IGD) Routes
+    $router->get('/emergency', 'Emergency@index');
+    $router->get('/emergency/triage', 'Emergency@triage');
+    $router->post('/emergency/triage/store', 'Emergency@storeTriage');
+    $router->post('/emergency/disposition/{id}', 'Emergency@updateDisposition');
+
+    // Consent Routes
+    $router->get('/consent', 'Consent@index');
+    $router->post('/consent/store', 'Consent@store');
 
     // Inpatient (Rawat Inap) Routes
     $router->get('/inpatient', 'Inpatient@index');
@@ -48,6 +75,8 @@ $router->group(['middleware' => 'auth'], function($router) {
     $router->get('/inpatient/detail/{id}', 'Inpatient@detail');
     $router->get('/inpatient/beds', 'Inpatient@beds');
     $router->post('/inpatient/nursing-note/store', 'Inpatient@storeNursingNote');
+    $router->post('/inpatient/transfer/{id}', 'Inpatient@transferBed');
+    $router->post('/inpatient/discharge-summary/{id}', 'Inpatient@storeDischargeSummary');
     $router->post('/inpatient/discharge/{id}', 'Inpatient@discharge');
 
     // Master Data Routes
@@ -85,6 +114,8 @@ $router->group(['middleware' => 'auth'], function($router) {
     $router->get('/medical-record/create', 'MedicalRecord@create');
     $router->post('/medical-record/store', 'MedicalRecord@store');
     $router->post('/medical-record/verify/{id}', 'MedicalRecord@verify');
+    $router->post('/medical-record/prescription/store/{id}', 'MedicalRecord@storePrescription');
+    $router->post('/medical-record/lab-order/store/{id}', 'MedicalRecord@storeLabOrder');
 
     // Laboratory Routes
     $router->get('/laboratory/orders', 'Laboratory@orders');
@@ -101,10 +132,15 @@ $router->group(['middleware' => 'auth'], function($router) {
     // Billing Routes
     $router->get('/billing/invoices', 'Billing@invoices');
     $router->get('/billing/invoices/pdf/{id}', 'Billing@invoicePdf');
+    $router->post('/billing/invoices/add-item/{id}', 'Billing@addInvoiceItem');
+    $router->post('/billing/invoices/split/{id}', 'Billing@updateSplitBilling');
     $router->get('/billing/payments', 'Billing@payments');
     $router->get('/billing/payments/receipt-pdf/{id}', 'Billing@receiptPdf');
     $router->post('/billing/payments/store', 'Billing@storePayment');
+    $router->post('/billing/payments/refund/{id}', 'Billing@refundPayment');
     $router->get('/billing/outstanding', 'Billing@outstanding');
+    $router->get('/billing/tariffs', 'Billing@tariffs');
+    $router->post('/billing/tariffs/store', 'Billing@storeTariff');
 
     // Inventory Routes
     $router->get('/inventory/items', 'Inventory@items');
@@ -113,6 +149,8 @@ $router->group(['middleware' => 'auth'], function($router) {
     $router->post('/inventory/items/delete/{id}', 'Inventory@deleteItem');
     $router->get('/inventory/purchase-orders', 'Inventory@purchaseOrders');
     $router->post('/inventory/purchase-orders/store', 'Inventory@storePurchaseOrder');
+    $router->post('/inventory/purchase-orders/add-item/{id}', 'Inventory@addPurchaseOrderItem');
+    $router->post('/inventory/purchase-orders/receive/{id}', 'Inventory@receivePurchaseOrder');
     $router->post('/inventory/purchase-orders/delete/{id}', 'Inventory@deletePurchaseOrder');
     $router->get('/inventory/suppliers', 'Inventory@suppliers');
     $router->post('/inventory/suppliers', 'Inventory@suppliers');
@@ -154,6 +192,7 @@ $router->group(['middleware' => 'auth'], function($router) {
     $router->post('/settings/roles/toggle-permission', 'Settings@togglePermission');
     $router->get('/settings/backup', 'Settings@backup');
     $router->post('/settings/backup/run', 'Settings@runBackup');
+    $router->post('/settings/backup/delete', 'Settings@deleteBackup');
     $router->get('/settings/backup/verify-download', 'Settings@verifyBackupDownload');
     $router->post('/settings/backup/download', 'Settings@downloadBackup');
     $router->get('/settings/audit', 'Settings@audit');

@@ -2,39 +2,22 @@
 
 /**
  * Database Configuration
- * 
- * PDO Database connection settings
  */
 
+$dbDsn = $_ENV['DB_DSN'] ?? $_SERVER['DB_DSN'] ?? (getenv('DB_DSN') ?: 'mysql:host=localhost;dbname=simrs;charset=utf8mb4');
+$dbUser = $_ENV['DB_USER'] ?? $_SERVER['DB_USER'] ?? (getenv('DB_USER') !== false ? getenv('DB_USER') : 'root');
+$dbPass = $_ENV['DB_PASS'] ?? $_SERVER['DB_PASS'] ?? (getenv('DB_PASS') !== false ? getenv('DB_PASS') : '');
+
 return [
-    // Database connection DSN
-    // MySQL: mysql:host=localhost;dbname=simrs;charset=utf8mb4
-    // PostgreSQL: pgsql:host=localhost;dbname=simrs
-    // SQLite: sqlite:/path/to/database.db
-    // SQL Server: sqlsrv:Server=localhost;Database=simrs
-    'dsn' => getenv('DB_DSN') ?: 'mysql:host=localhost;dbname=simrs;charset=utf8mb4',
-
-    // Database username
-    'user' => getenv('DB_USER') ?: 'root',
-
-    // Database password
-    'pass' => getenv('DB_PASS') ?: '',
-
-    // PDO options
+    'dsn' => $dbDsn,
+    'user' => $dbUser,
+    'pass' => $dbPass,
     'options' => [
-        // Error mode: throw exceptions
         PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-
-        // Default fetch mode: associative array
         PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-
-        // Disable emulated prepared statements (security)
         PDO::ATTR_EMULATE_PREPARES => false,
-
-        // Set character set (MySQL/MariaDB)
-        PDO::MYSQL_ATTR_INIT_COMMAND => "SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci",
-
-        // Persistent connection (optional, uncomment if needed)
-        // PDO::ATTR_PERSISTENT => false,
+        (defined('Pdo\Mysql::ATTR_INIT_COMMAND')
+            ? Pdo\Mysql::ATTR_INIT_COMMAND
+            : PDO::MYSQL_ATTR_INIT_COMMAND) => "SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci",
     ]
 ];

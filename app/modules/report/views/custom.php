@@ -102,7 +102,7 @@ $endDate = $filters['end_date'] ?? date('Y-m-d');
                                 <?php foreach ($results as $row): ?>
                                     <tr>
                                         <td class="font-bold text-primary"><?= e($row['visit_number']) ?></td>
-                                        <td><?= date('d/m/Y H:i', strtotime($row['visit_date'])) ?></td>
+                                        <td><?= e(formatDatetime($row['visit_date'] ?? null, 'd/m/Y H:i')) ?></td>
                                         <td>
                                             <div class="font-bold"><?= e($row['patient_name']) ?></div>
                                             <small class="text-muted font-bold">No. RM: <?= e($row['medical_record_number']) ?></small>
@@ -154,7 +154,7 @@ $endDate = $filters['end_date'] ?? date('Y-m-d');
                                     ?>
                                     <tr>
                                         <td class="font-bold text-primary"><?= e($row['prescription_number']) ?></td>
-                                        <td><?= date('d/m/Y H:i', strtotime($row['prescription_date'])) ?></td>
+                                        <td><?= e(formatDatetime($row['prescription_date'] ?? null, 'd/m/Y H:i')) ?></td>
                                         <td>
                                             <div class="font-bold"><?= e($row['patient_name']) ?></div>
                                             <small class="text-muted font-bold">No. RM: <?= e($row['medical_record_number']) ?></small>
@@ -201,7 +201,7 @@ $endDate = $filters['end_date'] ?? date('Y-m-d');
                                     ?>
                                     <tr>
                                         <td class="font-bold text-primary"><?= e($row['order_number']) ?></td>
-                                        <td><?= date('d/m/Y H:i', strtotime($row['order_date'])) ?></td>
+                                        <td><?= e(formatDatetime($row['order_date'] ?? null, 'd/m/Y H:i')) ?></td>
                                         <td>
                                             <div class="font-bold"><?= e($row['patient_name']) ?></div>
                                             <small class="text-muted font-bold">No. RM: <?= e($row['medical_record_number']) ?></small>

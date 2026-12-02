@@ -84,7 +84,7 @@ $filters = $data['filters'] ?? [];
                                 <tr>
                                     <td>
                                         <div class="font-bold text-primary"><?= e($inv['invoice_number']) ?></div>
-                                        <small class="text-muted"><?= date('d/m/Y H:i', strtotime($inv['invoice_date'])) ?></small>
+                                        <small class="text-muted"><?= e(formatDatetime($inv['invoice_date'] ?? null, 'd/m/Y H:i')) ?></small>
                                     </td>
                                     <td>
                                         <div class="font-bold"><?= e($inv['visit_number']) ?></div>

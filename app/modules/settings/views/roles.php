@@ -1,54 +1,43 @@
 <?php
-/**
- * Roles and Permissions Matrix View
- * Shows a visual cross-reference grid mapping all modules and actions to active system roles.
- */
-
-// Module code translations to human-readable Indonesian titles
 $moduleNames = [
-    'users' => '👥 Manajemen User',
-    'roles' => '🔑 Matriks Peran',
-    'patient' => '🏥 Data Pasien',
-    'patients' => '🏥 Data Pasien',
-    'appointment' => '📅 Jadwal & Antrian',
-    'medical_record' => '📋 Rekam Medis Elektronik',
-    'laboratory' => '🔬 Laboratorium Klinik',
-    'pharmacy' => '💊 Apotek & Resep',
-    'billing' => '💳 Billing & Kasir',
-    'inventory' => '📦 Logistik / BMHP',
-    'hr' => '👔 Kepegawaian (HR)',
-    'reports' => '📈 Laporan Keuangan & Kunjungan',
-    'settings' => '⚙️ Pengaturan Global',
-    'audit' => '🔍 Log Audit Keamanan'
+    'users' => 'Manajemen User',
+    'roles' => 'Matriks Peran',
+    'patient' => 'Data Pasien',
+    'patients' => 'Data Pasien',
+    'appointment' => 'Jadwal & Antrian',
+    'medical_record' => 'Rekam Medis Elektronik',
+    'laboratory' => 'Laboratorium Klinik',
+    'pharmacy' => 'Apotek & Resep',
+    'billing' => 'Billing & Kasir',
+    'inventory' => 'Logistik / BMHP',
+    'hr' => 'Kepegawaian (HR)',
+    'reports' => 'Laporan Keuangan & Kunjungan',
+    'settings' => 'Pengaturan Global',
+    'audit' => 'Log Audit Keamanan'
 ];
 
-// Group permissions by module
 $groupedPermissions = [];
 foreach ($permissions as $perm) {
     $modKey = strtolower($perm['module']);
     $groupedPermissions[$modKey][] = $perm;
 }
-
 ?>
 
 <div class="roles-container mt-3">
-    <!-- Page Header -->
     <div class="page-header mb-4">
-        <h1 class="font-xl font-bold">🔑 Matriks Hak Akses (Role-Based Access Control)</h1>
+        <h1 class="font-xl font-bold">Matriks Hak Akses (Role-Based Access Control)</h1>
         <p class="text-muted font-md">Visualisasi pemetaan fungsi operasional dan hak perizinan untuk masing-masing peran standar rumah sakit.</p>
     </div>
 
-    <!-- Info Box -->
-    <div class="card accessible-helper-card mb-4" style="background-color: #e7f5ff; border-left: 5px solid #228be6;">
+    <div class="card accessible-helper-card mb-4" style="background-color: var(--color-brand-primary-wash); border-left: 5px solid var(--color-brand-primary);">
         <div class="card-body" style="padding: 16px;">
-            <h3 class="font-md font-bold mb-1" style="color: #1c7ed6;">ℹ️ Manajemen Hak Akses (Role-Based Access Control)</h3>
+            <h3 class="font-md font-bold mb-1" style="color: var(--color-brand-primary-hover);">Manajemen Hak Akses (Role-Based Access Control)</h3>
             <p class="font-sm mb-0" style="color: #495057;">
                 Matriks di bawah dapat langsung diubah oleh Administrator. Perubahan hak akses akan disimpan secara real-time saat Anda mencentang atau mengosongkan kotak pilihan.
             </p>
         </div>
     </div>
 
-    <!-- Matrix Card Grid -->
     <div class="card shadow-sm">
         <div class="card-body p-0">
             <div class="table-responsive">

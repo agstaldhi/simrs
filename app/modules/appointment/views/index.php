@@ -94,14 +94,14 @@ $filters = $data['filters'] ?? [];
                                     <td class="p-3 font-md">
                                         <strong class="text-primary font-bold"><?= e($apt['appointment_number']) ?></strong>
                                         <div class="text-muted font-xs mt-1">
-                                            <?= date('d-m-Y', strtotime($apt['appointment_date'])) ?> | <?= date('H:i', strtotime($apt['appointment_time'])) ?>
+                                            <?= e(formatDate($apt['appointment_date'] ?? null, 'd-m-Y')) ?> | <?= e(formatDatetime($apt['appointment_time'] ?? null, 'H:i')) ?>
                                         </div>
                                         <span class="badge badge-secondary font-xs" style="margin-top: 5px;"><?= strtoupper(e($apt['booking_method'])) ?></span>
                                     </td>
                                     <td class="p-3 font-md">
                                         <strong class="text-dark"><?= e($apt['patient_name']) ?></strong>
                                         <div class="text-muted font-xs mt-1">RM: <?= e($apt['medical_record_number']) ?></div>
-                                        <div class="text-muted font-xs"><?= $apt['gender'] === 'L' ? 'Laki-laki' : 'Perempuan' ?>, <?= TIMESTAMPDIFF_YEAR($apt['birth_date']) ?> Tahun</div>
+                                        <div class="text-muted font-xs"><?= ($apt['gender'] ?? '') === 'male' ? 'Laki-laki' : 'Perempuan' ?>, <?= calculateAge($apt['birth_date'] ?? null) ?> Tahun</div>
                                     </td>
                                     <td class="p-3 font-md">
                                         <strong class="text-dark"><?= e($apt['polyclinic_name']) ?></strong>
@@ -212,12 +212,3 @@ function closeCancelBox() {
     document.getElementById('cancel-box-wrapper').style.display = 'none';
 }
 </script>
-
-<?php
-// PHP helper logic inside view for age calculation
-function TIMESTAMPDIFF_YEAR($birthDate) {
-    $birth = new DateTime($birthDate);
-    $now = new DateTime();
-    return $now->diff($birth)->y;
-}
-?>

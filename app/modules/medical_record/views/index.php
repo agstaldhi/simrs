@@ -80,7 +80,7 @@ $filters = $data['filters'] ?? [];
                             <?php foreach ($records as $rec): ?>
                                 <tr>
                                     <td>
-                                        <div class="font-bold"><?= date('d/m/Y H:i', strtotime($rec['created_at'])) ?></div>
+                                        <div class="font-bold"><?= e(formatDatetime($rec['created_at'] ?? null, 'd/m/Y H:i')) ?></div>
                                         <small class="text-highlight font-bold"><?= e($rec['visit_number'] ?? 'Tanpa Registrasi') ?></small>
                                     </td>
                                     <td>

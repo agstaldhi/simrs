@@ -32,7 +32,7 @@ $polyclinics = $data['polyclinics'] ?? [];
                                     <option value="">-- Pilih Pasien --</option>
                                     <?php foreach ($patients as $patient): ?>
                                         <option value="<?= $patient['id'] ?>">
-                                            [RM: <?= e($patient['medical_record_number']) ?>] <?= e($patient['full_name']) ?> - Tgl Lahir: <?= date('d/m/Y', strtotime($patient['birth_date'])) ?>
+                                            [RM: <?= e($patient['medical_record_number']) ?>] <?= e($patient['full_name']) ?> - Tgl Lahir: <?= e(formatDate($patient['birth_date'] ?? null, 'd/m/Y')) ?>
                                         </option>
                                     <?php endforeach; ?>
                                 </select>

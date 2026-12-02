@@ -63,7 +63,7 @@ unset($_SESSION['flash']);
                                 <input type="hidden" name="action" value="check_out">
                                 <div class="mb-3">
                                     <span class="badge bg-soft-success text-success font-bold font-md px-3 py-2 mr-3">
-                                        <i class="fa fa-check"></i> Telah Masuk Pukul <?= date('H:i', strtotime($myAttendance['check_in_time'])) ?>
+                                        <i class="fa fa-check"></i> Telah Masuk Pukul <?= e(formatDatetime($myAttendance['check_in_time'] ?? null, 'H:i')) ?>
                                     </span>
                                 </div>
                                 <button type="submit" class="btn btn-danger btn-lg px-5 py-3 font-bold font-lg shadow-sm">
@@ -75,7 +75,7 @@ unset($_SESSION['flash']);
                                         <i class="fa fa-check-double"></i> Anda Sudah Melakukan Check-In & Check-Out Hari Ini.
                                     </span>
                                     <div class="mt-2 text-muted font-bold font-md">
-                                        Jam Kerja: <?= e($myAttendance['working_hours']) ?> Jam (<?= date('H:i', strtotime($myAttendance['check_in_time'])) ?> - <?= date('H:i', strtotime($myAttendance['check_out_time'])) ?>)
+                                        Jam Kerja: <?= e($myAttendance['working_hours']) ?> Jam (<?= e(formatDatetime($myAttendance['check_in_time'] ?? null, 'H:i')) ?> - <?= e(formatDatetime($myAttendance['check_out_time'] ?? null, 'H:i')) ?>)
                                     </div>
                                 </div>
                             <?php endif; ?>
@@ -135,10 +135,10 @@ unset($_SESSION['flash']);
                                         </span>
                                     </td>
                                     <td class="text-center font-bold text-success">
-                                        <?= $row['check_in_time'] ? date('H:i', strtotime($row['check_in_time'])) : '-' ?>
+                                        <?= !empty($row['check_in_time']) ? e(formatDatetime($row['check_in_time'], 'H:i')) : '-' ?>
                                     </td>
                                     <td class="text-center font-bold text-danger">
-                                        <?= $row['check_out_time'] ? date('H:i', strtotime($row['check_out_time'])) : '-' ?>
+                                        <?= !empty($row['check_out_time']) ? e(formatDatetime($row['check_out_time'], 'H:i')) : '-' ?>
                                     </td>
                                     <td class="text-center font-bold">
                                         <?= $row['working_hours'] ? e($row['working_hours']) . ' Jam' : '-' ?>

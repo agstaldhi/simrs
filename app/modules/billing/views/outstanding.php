@@ -72,7 +72,7 @@ $filters = $data['filters'] ?? [];
                                 <tr>
                                     <td>
                                         <div class="font-bold text-danger"><?= e($row['invoice_number']) ?></div>
-                                        <small class="text-muted"><?= date('d/m/Y H:i', strtotime($row['invoice_date'])) ?></small>
+                                        <small class="text-muted"><?= e(formatDatetime($row['invoice_date'] ?? null, 'd/m/Y H:i')) ?></small>
                                     </td>
                                     <td>
                                         <span class="badge bg-danger font-bold text-white py-1 px-2">

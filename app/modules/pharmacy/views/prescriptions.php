@@ -84,7 +84,7 @@ $filters = $data['filters'] ?? [];
                                 <tr>
                                     <td>
                                         <div class="font-bold text-primary"><?= e($pres['prescription_number']) ?></div>
-                                        <small class="text-muted"><?= date('d/m/Y H:i', strtotime($pres['created_at'])) ?></small>
+                                        <small class="text-muted"><?= e(formatDatetime($pres['created_at'] ?? null, 'd/m/Y H:i')) ?></small>
                                     </td>
                                     <td>
                                         <div class="font-bold"><?= e($pres['visit_number']) ?></div>
@@ -116,7 +116,7 @@ $filters = $data['filters'] ?? [];
                                             </form>
                                         <?php else: ?>
                                             <span class="badge bg-soft-success text-success font-bold"><i class="fa fa-check"></i> Sudah Diserahkan</span>
-                                            <small class="text-muted d-block font-sm">Dispensed: <?= date('d/m/Y H:i', strtotime($pres['dispensed_at'])) ?></small>
+                                            <small class="text-muted d-block font-sm">Dispensed: <?= e(formatDatetime($pres['dispensed_at'] ?? null, 'd/m/Y H:i')) ?></small>
                                         <?php endif; ?>
                                     </td>
                                 </tr>

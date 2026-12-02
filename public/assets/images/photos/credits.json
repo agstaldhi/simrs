@@ -1,0 +1,67 @@
+{
+ "note": "Credits for the photographs in this folder: photos.mjs credits prints the footer block for the ones the pages use.",
+ "photos": [
+  {
+   "file": "photo-f121371.webp",
+   "files": [
+    "photo-f121371-500.webp",
+    "photo-f121371-960.webp",
+    "photo-f121371.webp"
+   ],
+   "id": "f121371",
+   "alt": "Hospital room ubt",
+   "by": "Tomasz Sienicki [user: tsca , mail: tomasz.sienicki at gmail.com]",
+   "licence": "Public domain",
+   "licenceUrl": "https://creativecommons.org/publicdomain/mark/1.0/",
+   "page": "https://commons.wikimedia.org/wiki/File:Hospital_room_ubt.jpeg",
+   "source": "Wikimedia Commons"
+  },
+  {
+   "file": "photo-f200472054.webp",
+   "files": [
+    "photo-f200472054-500.webp",
+    "photo-f200472054-960.webp",
+    "photo-f200472054-1280.webp",
+    "photo-f200472054.webp",
+    "photo-f200472054-780x975.webp"
+   ],
+   "id": "f200472054",
+   "alt": "Doctor sitting at a table during a consultation in a clinic office",
+   "by": "Shixart1985",
+   "licence": "CC BY 2.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/2.0",
+   "page": "https://commons.wikimedia.org/wiki/File:Doctor_sitting_at_a_table_during_a_consultation_in_a_clinic_office.jpg",
+   "source": "Wikimedia Commons"
+  },
+  {
+   "file": "photo-f199976223.webp",
+   "files": [
+    "photo-f199976223-500.webp",
+    "photo-f199976223-960.webp",
+    "photo-f199976223.webp"
+   ],
+   "id": "f199976223",
+   "alt": "Doctor stands in clinic holding tablet and discussing with patient",
+   "by": "Shixart1985",
+   "licence": "CC BY 2.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/2.0",
+   "page": "https://commons.wikimedia.org/wiki/File:Doctor_stands_in_clinic_holding_tablet_and_discussing_with_patient.jpg",
+   "source": "Wikimedia Commons"
+  },
+  {
+   "file": "photo-f168138160.webp",
+   "files": [
+    "photo-f168138160-500.webp",
+    "photo-f168138160-960.webp",
+    "photo-f168138160.webp"
+   ],
+   "id": "f168138160",
+   "alt": "Southland Hospital Lobby",
+   "by": "Nixleovel",
+   "licence": "CC BY-SA 4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+   "page": "https://commons.wikimedia.org/wiki/File:Southland_Hospital_Lobby.jpg",
+   "source": "Wikimedia Commons"
+  }
+ ]
+}

@@ -33,7 +33,7 @@ $payments = $data['payments'] ?? [];
                         <div class="col-md-6 mb-3">
                             <span class="text-muted font-sm d-block">Nomor Invoice</span>
                             <strong class="font-lg text-primary"><?= e($invoice['invoice_number']) ?></strong>
-                            <small class="text-muted d-block">Tanggal: <?= date('d/m/Y H:i', strtotime($invoice['invoice_date'])) ?></small>
+                            <small class="text-muted d-block">Tanggal: <?= e(formatDatetime($invoice['invoice_date'] ?? null, 'd/m/Y H:i')) ?></small>
                         </div>
                         <div class="col-md-6 mb-3">
                             <span class="text-muted font-sm d-block">Pasien (RM)</span>
@@ -129,7 +129,7 @@ $payments = $data['payments'] ?? [];
                                     <?php foreach ($payments as $pay): ?>
                                         <tr>
                                             <td class="font-bold text-success"><?= e($pay['payment_number']) ?>
-                                                <small class="text-muted d-block"><?= date('d/m/Y H:i', strtotime($pay['payment_date'])) ?></small>
+                                                <small class="text-muted d-block"><?= e(formatDatetime($pay['payment_date'] ?? null, 'd/m/Y H:i')) ?></small>
                                             </td>
                                             <td>
                                                 <span class="badge bg-soft-success text-success font-bold"><?= strtoupper($pay['payment_method']) ?></span>
@@ -140,6 +140,14 @@ $payments = $data['payments'] ?? [];
                                                 <a href="<?= url('billing/payments/receipt-pdf/' . $pay['id']) ?>" class="btn btn-outline-success btn-sm font-bold" target="_blank" title="Cetak Kuitansi / Struk">
                                                     <i class="fa fa-print"></i> Struk
                                                 </a>
+                                                <?php if (($pay['payment_status'] ?? 'approved') === 'approved' && Auth::can('billing.void_payment')): ?>
+                                                    <form action="<?= url('billing/payments/refund/' . (int) $pay['id']) ?>" method="POST" style="display: inline;" onsubmit="return confirm('Void / Refund pembayaran ini?');">
+                                                        <?= CSRF::getField() ?>
+                                                        <input type="hidden" name="refund_method" value="cash">
+                                                        <input type="hidden" name="reason" value="Void kasir">
+                                                        <button type="submit" class="btn btn-sm btn-danger font-bold">Void</button>
+                                                    </form>
+                                                <?php endif; ?>
                                             </td>
                                         </tr>
                                     <?php endforeach; ?>
@@ -149,6 +157,43 @@ $payments = $data['payments'] ?? [];
                     </div>
                 </div>
             </div>
+
+            <?php if (Auth::can('billing.create_invoice') && !empty($tariffs) && !in_array($invoice['payment_status'] ?? '', ['cancelled', 'refunded'], true)): ?>
+                <div class="card accessible-card mt-4">
+                    <div class="card-header bg-light">
+                        <h3 class="card-title font-md text-primary mb-0">Tambah Item Tarif Layanan ke Tagihan</h3>
+                    </div>
+                    <div class="card-body">
+                        <form action="<?= url('billing/invoices/add-item/' . (int) $invoice['id']) ?>" method="POST" style="display: grid; grid-template-columns: 2fr 1fr 80px auto; gap: 8px; align-items: end;">
+                            <?= CSRF::getField() ?>
+                            <div>
+                                <label class="form-label font-sm">Layanan / Tindakan</label>
+                                <select name="tariff_id" class="form-control" required>
+                                    <option value="">-- Pilih Tarif Layanan --</option>
+                                    <?php foreach ($tariffs as $tf): ?>
+                                        <option value="<?= (int) $tf['id'] ?>">[<?= e($tf['category']) ?>] <?= e($tf['name']) ?> (<?= formatRupiah($tf['tariff_general']) ?>)</option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="form-label font-sm">Kelas Tarif</label>
+                                <select name="tariff_class" class="form-control">
+                                    <option value="tariff_general">Umum / Poli</option>
+                                    <option value="tariff_class_3">Kelas 3</option>
+                                    <option value="tariff_class_2">Kelas 2</option>
+                                    <option value="tariff_class_1">Kelas 1</option>
+                                    <option value="tariff_class_vip">VIP</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="form-label font-sm">Qty</label>
+                                <input type="number" name="quantity" class="form-control" value="1" min="1">
+                            </div>
+                            <button type="submit" class="btn btn-primary font-bold">+ Tambah</button>
+                        </form>
+                    </div>
+                </div>
+            <?php endif; ?>
         </div>
 
         <!-- Payment Processor Panel -->
@@ -185,10 +230,20 @@ $payments = $data['payments'] ?? [];
                         <span class="font-bold text-success"><?= formatRupiah($invoice['paid_amount']) ?></span>
                     </div>
                     <hr>
-                    <div class="d-flex justify-content-between mb-4 bg-soft-danger p-2 rounded">
+                    <div class="d-flex justify-content-between mb-3 bg-soft-danger p-2 rounded">
                         <span class="font-bold text-danger">Sisa Tagihan (Piutang):</span>
                         <strong class="font-lg text-danger"><?= formatRupiah($invoice['outstanding_amount']) ?></strong>
                     </div>
+
+                    <form action="<?= url('billing/invoices/split/' . (int) $invoice['id']) ?>" method="POST" class="border rounded p-2 mb-3 bg-light">
+                        <?= CSRF::getField() ?>
+                        <div class="font-xs font-bold mb-1">Split Billing Penjamin (BPJS / Asuransi)</div>
+                        <div style="display: flex; gap: 6px; align-items: center;">
+                            <input type="number" name="insurance_coverage" class="form-control form-control-sm" min="0" max="<?= (int) $invoice['total_amount'] ?>" value="<?= (int) ($invoice['insurance_coverage'] ?? 0) ?>" placeholder="Plafon BPJS/Asuransi">
+                            <button type="submit" class="btn btn-sm btn-secondary">Set</button>
+                        </div>
+                        <small class="text-muted">Tanggungan Pasien: <strong><?= formatRupiah($invoice['patient_responsibility'] ?? $invoice['total_amount']) ?></strong></small>
+                    </form>
 
                     <?php if ($invoice['outstanding_amount'] > 0): ?>
                         <!-- Form Kasir Pembayaran -->
@@ -260,7 +315,7 @@ $payments = $data['payments'] ?? [];
 <script>
 function toggleCardInputs(method) {
     var cardInputs = document.getElementById('card_inputs');
-    if (method === 'debit_card' || method === 'credit_card' || method === 'bank_transfer') {
+    if (method === 'debit_card' || method === 'credit_card' || method === 'bank_transfer' || method === 'bpjs' || method === 'insurance') {
         cardInputs.style.display = 'block';
     } else {
         cardInputs.style.display = 'none';

@@ -71,8 +71,8 @@ unset($_SESSION['flash']); // Clean up flash
                             <select id="category" name="category" class="form-control form-control-accessible">
                                 <option value="medicine" <?= ($editingSupplier['category'] ?? '') === 'medicine' ? 'selected' : '' ?>>Obat-obatan (Apotek)</option>
                                 <option value="medical_equipment" <?= ($editingSupplier['category'] ?? '') === 'medical_equipment' ? 'selected' : '' ?>>Alat Kesehatan / Medis</option>
-                                <option value="consumable" <?= ($editingSupplier['category'] ?? '') === 'consumable' ? 'selected' : '' ?>>Habis Pakai (Consumable)</option>
                                 <option value="office_supplies" <?= ($editingSupplier['category'] ?? '') === 'office_supplies' ? 'selected' : '' ?>>ATK / Logistik Umum</option>
+                                <option value="food" <?= ($editingSupplier['category'] ?? '') === 'food' ? 'selected' : '' ?>>Gizi / Makanan</option>
                                 <option value="general" <?= ($editingSupplier['category'] ?? '') === 'general' ? 'selected' : '' ?>>Umum</option>
                                 <option value="other" <?= ($editingSupplier['category'] ?? '') === 'other' ? 'selected' : '' ?>>Lainnya</option>
                             </select>
@@ -160,12 +160,12 @@ unset($_SESSION['flash']); // Clean up flash
                                             <td class="text-center">
                                                 <div style="display: flex; gap: 4px; justify-content: center;">
                                                     <a href="<?= url('inventory/suppliers?action=edit&id=' . $sup['id']) ?>" class="btn btn-sm btn-outline-primary font-bold" style="padding: 2px 6px; font-size: 12px;">
-                                                        ✏️ Edit
+                                                        Edit
                                                     </a>
                                                     <form action="<?= url('inventory/suppliers/delete/' . $sup['id']) ?>" method="POST" style="display: inline;" onsubmit="return confirm('Apakah Anda yakin ingin menghapus supplier ini?');">
                                                         <?= CSRF::getField() ?>
                                                         <button type="submit" class="btn btn-sm btn-danger font-bold" style="padding: 2px 6px; font-size: 12px; border: none;">
-                                                            🗑️ Hapus
+                                                            Hapus
                                                         </button>
                                                     </form>
                                                 </div>

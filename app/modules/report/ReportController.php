@@ -12,9 +12,6 @@ class ReportController extends Controller
         $this->requireAuth();
     }
 
-    /**
-     * Daily Revenue report
-     */
     public function daily()
     {
         $this->requirePermission('reports.view');
@@ -22,13 +19,11 @@ class ReportController extends Controller
         $startDate = $this->get('start_date', date('Y-m-d', strtotime('-14 days')));
         $endDate = $this->get('end_date', date('Y-m-d'));
 
-        // Query daily revenue view
         $query = "SELECT * FROM v_daily_revenue 
                   WHERE payment_date BETWEEN ? AND ? 
                   ORDER BY payment_date DESC, total_revenue DESC";
         $revenue = Database::fetchAll($query, [$startDate, $endDate]);
 
-        // Aggregate daily total
         $totals = Database::fetchOne(
             "SELECT COUNT(DISTINCT payment_date) as active_days, 
                     SUM(transaction_count) as total_tx, 
@@ -40,8 +35,10 @@ class ReportController extends Controller
 
         $export = $this->get('export', '');
         if ($export === 'pdf') {
+            $this->requirePermission('reports.export');
             $this->exportDailyPdf($revenue, $totals, $startDate, $endDate);
         } elseif ($export === 'excel') {
+            $this->requirePermission('reports.export');
             $this->exportDailyExcel($revenue, $totals, $startDate, $endDate);
         }
 
@@ -58,16 +55,12 @@ class ReportController extends Controller
         $this->view('report/views/daily', $data);
     }
 
-    /**
-     * Monthly statistics report
-     */
     public function monthly()
     {
         $this->requirePermission('reports.view');
 
         $year = $this->get('year', date('Y'));
 
-        // Count patient visits by month
         $visits = Database::fetchAll(
             "SELECT MONTH(visit_date) as month_num, COUNT(id) as total_visits,
                     SUM(CASE WHEN visit_type = 'outpatient' THEN 1 ELSE 0 END) as outpatient_count,
@@ -80,14 +73,12 @@ class ReportController extends Controller
             [$year]
         );
 
-        // Map months to names
         $monthlyStats = [];
         $monthsIndo = [
             1 => 'Januari', 2 => 'Februari', 3 => 'Maret', 4 => 'April', 5 => 'Mei', 6 => 'Juni',
             7 => 'Juli', 8 => 'Agustus', 9 => 'September', 10 => 'Oktober', 11 => 'November', 12 => 'Desember'
         ];
 
-        // Initialize grid
         for ($i = 1; $i <= 12; $i++) {
             $monthlyStats[$i] = [
                 'month_name' => $monthsIndo[$i],
@@ -122,17 +113,13 @@ class ReportController extends Controller
         $this->view('report/views/monthly', $data);
     }
 
-    /**
-     * Financial summaries report
-     */
     public function financial()
     {
-        $this->requirePermission('reports.view');
+        $this->requirePermission('reports.financial');
 
         $month = $this->get('month', date('m'));
         $year = $this->get('year', date('Y'));
 
-        // Income by item category in invoice_items
         $incomeDetails = Database::fetchAll(
             "SELECT ii.item_type, SUM(ii.total) as total_amount, COUNT(ii.id) as item_count 
              FROM invoice_items ii
@@ -143,7 +130,6 @@ class ReportController extends Controller
             [$month, $year]
         );
 
-        // Payments total by payment method
         $paymentMethods = Database::fetchAll(
             "SELECT payment_method, SUM(amount) as total_amount, COUNT(id) as tx_count
              FROM payments
@@ -155,8 +141,10 @@ class ReportController extends Controller
 
         $export = $this->get('export', '');
         if ($export === 'pdf') {
+            $this->requirePermission('reports.export');
             $this->exportFinancialPdf($incomeDetails, $paymentMethods, $month, $year);
         } elseif ($export === 'excel') {
+            $this->requirePermission('reports.export');
             $this->exportFinancialExcel($incomeDetails, $paymentMethods, $month, $year);
         }
 
@@ -204,7 +192,8 @@ class ReportController extends Controller
                         p.full_name AS patient_name, p.medical_record_number, d.full_name AS doctor_name
                  FROM prescriptions pr
                  JOIN patients p ON pr.patient_id = p.id
-                 LEFT JOIN users d ON pr.doctor_id = d.id
+                 LEFT JOIN doctors doc ON pr.doctor_id = doc.id
+                 LEFT JOIN users d ON doc.user_id = d.id
                  WHERE DATE(pr.prescription_date) BETWEEN ? AND ?
                  ORDER BY pr.prescription_date DESC",
                 [$startDate, $endDate]
@@ -215,7 +204,8 @@ class ReportController extends Controller
                         p.full_name AS patient_name, p.medical_record_number, d.full_name AS doctor_name
                  FROM lab_orders lo
                  JOIN patients p ON lo.patient_id = p.id
-                 LEFT JOIN users d ON lo.doctor_id = d.id
+                 LEFT JOIN doctors doc ON lo.doctor_id = doc.id
+                 LEFT JOIN users d ON doc.user_id = d.id
                  WHERE DATE(lo.order_date) BETWEEN ? AND ?
                  ORDER BY lo.order_date DESC",
                 [$startDate, $endDate]
@@ -224,8 +214,10 @@ class ReportController extends Controller
 
         $export = $this->get('export', '');
         if ($export === 'pdf') {
+            $this->requirePermission('reports.export');
             $this->exportCustomPdf($results, $reportType, $startDate, $endDate);
         } elseif ($export === 'excel') {
+            $this->requirePermission('reports.export');
             $this->exportCustomExcel($results, $reportType, $startDate, $endDate);
         }
 
@@ -242,11 +234,14 @@ class ReportController extends Controller
         $this->view('report/views/custom', $data);
     }
 
-    /**
-     * Common PDF renderer
-     */
     private function exportPdf($html, $filename = 'report.pdf')
     {
+        if (php_sapi_name() !== 'cli') {
+            while (ob_get_level() > 0) {
+                ob_end_clean();
+            }
+        }
+
         $mpdf = new \Mpdf\Mpdf([
             'mode' => 'utf-8',
             'format' => 'A4',
@@ -260,45 +255,45 @@ class ReportController extends Controller
         exit;
     }
 
-    /**
-     * Common Excel generator
-     */
     private function exportExcel($headers, $rows, $title = 'Report', $filename = 'report.xlsx')
     {
         $spreadsheet = new \PhpOffice\PhpSpreadsheet\Spreadsheet();
         $sheet = $spreadsheet->getActiveSheet();
         $sheet->setTitle($title);
-        
-        // Write headers
-        $col = 'A';
+
+        $colIdx = 1;
         foreach ($headers as $header) {
-            $sheet->setCellValue($col . '1', $header);
-            $sheet->getStyle($col . '1')->getFont()->setBold(true);
-            $col++;
+            $colLetter = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($colIdx);
+            $sheet->setCellValue($colLetter . '1', $header);
+            $sheet->getStyle($colLetter . '1')->getFont()->setBold(true);
+            $sheet->getColumnDimension($colLetter)->setAutoSize(true);
+            $colIdx++;
         }
-        
-        // Write rows
+
         $rowNum = 2;
         foreach ($rows as $row) {
-            $col = 'A';
+            $colIdx = 1;
             foreach ($row as $val) {
-                $sheet->setCellValue($col . $rowNum, $val);
-                $col++;
+                $colLetter = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($colIdx);
+                if (is_string($val) && $val !== '' && in_array($val[0], ['=', '+', '-', '@', "\t", "\r"], true)) {
+                    $val = "'" . $val;
+                }
+                $sheet->setCellValue($colLetter . $rowNum, $val);
+                $colIdx++;
             }
             $rowNum++;
         }
-        
-        // Set auto column width
-        $lastCol = chr(ord('A') + count($headers) - 1);
-        foreach (range('A', $lastCol) as $columnID) {
-            $sheet->getColumnDimension($columnID)->setAutoSize(true);
+
+        if (php_sapi_name() !== 'cli') {
+            while (ob_get_level() > 0) {
+                ob_end_clean();
+            }
         }
-        
-        // Write to output
+
         header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
         header('Content-Disposition: attachment;filename="' . $filename . '"');
         header('Cache-Control: max-age=0');
-        
+
         $writer = new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($spreadsheet);
         $writer->save('php://output');
         exit;
@@ -306,11 +301,12 @@ class ReportController extends Controller
 
     private function exportDailyPdf($revenue, $totals, $startDate, $endDate)
     {
+        $hospital = BillingService::getHospitalHeader();
         $html = '
         <div style="font-family: Arial, sans-serif; color: #333;">
             <div style="text-align: center; border-bottom: 2px solid #333; padding-bottom: 10px; margin-bottom: 20px;">
-                <h1 style="margin: 0; font-size: 20px;">RUMAH SAKIT SEHAT</h1>
-                <p style="margin: 5px 0 0 0; font-size: 12px; color: #666;">Jl. Kesehatan No. 123, Jakarta - Telp: (021) 555-1234</p>
+                <h1 style="margin: 0; font-size: 20px;">' . e($hospital['name']) . '</h1>
+                <p style="margin: 5px 0 0 0; font-size: 12px; color: #666;">' . e($hospital['address']) . ' - Telp: ' . e($hospital['phone']) . '</p>
                 <h2 style="margin: 15px 0 0 0; font-size: 16px; color: #2196f3;">LAPORAN PENDAPATAN HARIAN</h2>
                 <p style="margin: 5px 0 0 0; font-size: 12px;">Periode: ' . date('d-m-Y', strtotime($startDate)) . ' s/d ' . date('d-m-Y', strtotime($endDate)) . '</p>
             </div>
@@ -319,6 +315,7 @@ class ReportController extends Controller
                 <thead>
                     <tr style="background-color: #2196f3; color: white;">
                         <th style="padding: 10px; border: 1px solid #ddd; text-align: left;">Tanggal</th>
+                        <th style="padding: 10px; border: 1px solid #ddd; text-align: left;">Metode Pembayaran</th>
                         <th style="padding: 10px; border: 1px solid #ddd; text-align: center;">Jumlah Transaksi</th>
                         <th style="padding: 10px; border: 1px solid #ddd; text-align: right;">Tunai</th>
                         <th style="padding: 10px; border: 1px solid #ddd; text-align: right;">Non-Tunai</th>
@@ -327,23 +324,36 @@ class ReportController extends Controller
                 </thead>
                 <tbody>';
         
+        $totalCash = 0.0;
+        $totalNonCash = 0.0;
         foreach ($revenue as $row) {
+            $method = (string) ($row['payment_method'] ?? '');
+            $rev = (float) ($row['total_revenue'] ?? 0);
+            $cashRev = $method === 'cash' ? $rev : 0.0;
+            $nonCashRev = $method !== 'cash' ? $rev : 0.0;
+            $totalCash += $cashRev;
+            $totalNonCash += $nonCashRev;
             $html .= '
                     <tr>
-                        <td style="padding: 8px; border: 1px solid #ddd;">' . date('d-m-Y', strtotime($row['payment_date'])) . '</td>
-                        <td style="padding: 8px; border: 1px solid #ddd; text-align: center;">' . number_format($row['transaction_count']) . '</td>
-                        <td style="padding: 8px; border: 1px solid #ddd; text-align: right;">Rp ' . number_format($row['cash_revenue'], 0, ',', '.') . '</td>
-                        <td style="padding: 8px; border: 1px solid #ddd; text-align: right;">Rp ' . number_format($row['non_cash_revenue'], 0, ',', '.') . '</td>
-                        <td style="padding: 8px; border: 1px solid #ddd; text-align: right; font-weight: bold;">Rp ' . number_format($row['total_revenue'], 0, ',', '.') . '</td>
+                        <td style="padding: 8px; border: 1px solid #ddd;">' . e(formatDate($row['payment_date'] ?? null)) . '</td>
+                        <td style="padding: 8px; border: 1px solid #ddd;">' . e(strtoupper(str_replace('_', ' ', $method ?: '-'))) . '</td>
+                        <td style="padding: 8px; border: 1px solid #ddd; text-align: center;">' . number_format((float) ($row['transaction_count'] ?? 0)) . '</td>
+                        <td style="padding: 8px; border: 1px solid #ddd; text-align: right;">' . formatRupiah($cashRev) . '</td>
+                        <td style="padding: 8px; border: 1px solid #ddd; text-align: right;">' . formatRupiah($nonCashRev) . '</td>
+                        <td style="padding: 8px; border: 1px solid #ddd; text-align: right; font-weight: bold;">' . formatRupiah($rev) . '</td>
                     </tr>';
         }
-        
+
+        $totalTx = (float) ($totals['total_tx'] ?? 0);
+        $totalRev = (float) ($totals['total_rev'] ?? 0);
+
         $html .= '
                     <tr style="background-color: #f1f3f5; font-weight: bold;">
-                        <td style="padding: 10px; border: 1px solid #ddd;">TOTAL</td>
-                        <td style="padding: 10px; border: 1px solid #ddd; text-align: center;">' . number_format($totals['total_tx']) . '</td>
-                        <td colspan="2" style="padding: 10px; border: 1px solid #ddd; text-align: right;">-</td>
-                        <td style="padding: 10px; border: 1px solid #ddd; text-align: right; color: #2196f3;">Rp ' . number_format($totals['total_rev'], 0, ',', '.') . '</td>
+                        <td colspan="2" style="padding: 10px; border: 1px solid #ddd;">TOTAL</td>
+                        <td style="padding: 10px; border: 1px solid #ddd; text-align: center;">' . number_format($totalTx) . '</td>
+                        <td style="padding: 10px; border: 1px solid #ddd; text-align: right;">' . formatRupiah($totalCash) . '</td>
+                        <td style="padding: 10px; border: 1px solid #ddd; text-align: right;">' . formatRupiah($totalNonCash) . '</td>
+                        <td style="padding: 10px; border: 1px solid #ddd; text-align: right; color: #2196f3;">' . formatRupiah($totalRev) . '</td>
                     </tr>
                 </tbody>
             </table>
@@ -361,28 +371,38 @@ class ReportController extends Controller
     private function exportDailyExcel($revenue, $totals, $startDate, $endDate)
     {
         $rows = [];
+        $totalCash = 0.0;
+        $totalNonCash = 0.0;
         foreach ($revenue as $row) {
+            $method = (string) ($row['payment_method'] ?? '');
+            $rev = (float) ($row['total_revenue'] ?? 0);
+            $cashRev = $method === 'cash' ? $rev : 0.0;
+            $nonCashRev = $method !== 'cash' ? $rev : 0.0;
+            $totalCash += $cashRev;
+            $totalNonCash += $nonCashRev;
             $rows[] = [
-                date('d-m-Y', strtotime($row['payment_date'])),
-                $row['transaction_count'],
-                $row['cash_revenue'],
-                $row['non_cash_revenue'],
-                $row['total_revenue']
+                formatDate($row['payment_date'] ?? null),
+                strtoupper(str_replace('_', ' ', $method ?: '-')),
+                (int) ($row['transaction_count'] ?? 0),
+                $cashRev,
+                $nonCashRev,
+                $rev
             ];
         }
-        $rows[] = ['TOTAL', $totals['total_tx'], '', '', $totals['total_rev']];
+        $rows[] = ['TOTAL', '', (int) ($totals['total_tx'] ?? 0), $totalCash, $totalNonCash, (float) ($totals['total_rev'] ?? 0)];
         
-        $headers = ["Tanggal", "Jumlah Transaksi", "Tunai", "Non-Tunai", "Total Pendapatan"];
+        $headers = ["Tanggal", "Metode Pembayaran", "Jumlah Transaksi", "Tunai", "Non-Tunai", "Total Pendapatan"];
         $this->exportExcel($headers, $rows, 'Pendapatan Harian', 'Laporan_Pendapatan_Harian_' . date('Ymd') . '.xlsx');
     }
 
     private function exportMonthlyPdf($monthlyStats, $year)
     {
+        $hospital = BillingService::getHospitalHeader();
         $html = '
         <div style="font-family: Arial, sans-serif; color: #333;">
             <div style="text-align: center; border-bottom: 2px solid #333; padding-bottom: 10px; margin-bottom: 20px;">
-                <h1 style="margin: 0; font-size: 20px;">RUMAH SAKIT SEHAT</h1>
-                <p style="margin: 5px 0 0 0; font-size: 12px; color: #666;">Jl. Kesehatan No. 123, Jakarta - Telp: (021) 555-1234</p>
+                <h1 style="margin: 0; font-size: 20px;">' . e($hospital['name']) . '</h1>
+                <p style="margin: 5px 0 0 0; font-size: 12px; color: #666;">' . e($hospital['address']) . ' - Telp: ' . e($hospital['phone']) . '</p>
                 <h2 style="margin: 15px 0 0 0; font-size: 16px; color: #2196f3;">LAPORAN KUNJUNGAN BULANAN PASIEN</h2>
                 <p style="margin: 5px 0 0 0; font-size: 12px;">Tahun: ' . e($year) . '</p>
             </div>
@@ -477,11 +497,12 @@ class ReportController extends Controller
         ];
         $monthName = $monthsIndo[$month] ?? $month;
         
+        $hospital = BillingService::getHospitalHeader();
         $html = '
         <div style="font-family: Arial, sans-serif; color: #333;">
             <div style="text-align: center; border-bottom: 2px solid #333; padding-bottom: 10px; margin-bottom: 20px;">
-                <h1 style="margin: 0; font-size: 20px;">RUMAH SAKIT SEHAT</h1>
-                <p style="margin: 5px 0 0 0; font-size: 12px; color: #666;">Jl. Kesehatan No. 123, Jakarta - Telp: (021) 555-1234</p>
+                <h1 style="margin: 0; font-size: 20px;">' . e($hospital['name']) . '</h1>
+                <p style="margin: 5px 0 0 0; font-size: 12px; color: #666;">' . e($hospital['address']) . ' - Telp: ' . e($hospital['phone']) . '</p>
                 <h2 style="margin: 15px 0 0 0; font-size: 16px; color: #2196f3;">LAPORAN REKAPITULASI KEUANGAN</h2>
                 <p style="margin: 5px 0 0 0; font-size: 12px;">Periode: ' . $monthName . ' ' . $year . '</p>
             </div>
@@ -500,13 +521,15 @@ class ReportController extends Controller
         $totalIncome = 0;
         $totalItems = 0;
         foreach ($incomeDetails as $row) {
-            $totalIncome += $row['total_amount'];
-            $totalItems += $row['item_count'];
+            $itemTotal = (float) ($row['total_amount'] ?? 0);
+            $itemCount = (int) ($row['item_count'] ?? 0);
+            $totalIncome += $itemTotal;
+            $totalItems += $itemCount;
             $html .= '
                     <tr>
-                        <td style="padding: 8px; border: 1px solid #ddd;">' . ucfirst(e($row['item_type'])) . '</td>
-                        <td style="padding: 8px; border: 1px solid #ddd; text-align: center;">' . number_format($row['item_count']) . '</td>
-                        <td style="padding: 8px; border: 1px solid #ddd; text-align: right;">Rp ' . number_format($row['total_amount'], 0, ',', '.') . '</td>
+                        <td style="padding: 8px; border: 1px solid #ddd;">' . ucfirst(e($row['item_type'] ?? '-')) . '</td>
+                        <td style="padding: 8px; border: 1px solid #ddd; text-align: center;">' . number_format($itemCount) . '</td>
+                        <td style="padding: 8px; border: 1px solid #ddd; text-align: right;">' . formatRupiah($itemTotal) . '</td>
                     </tr>';
         }
         
@@ -514,7 +537,7 @@ class ReportController extends Controller
                     <tr style="background-color: #f1f3f5; font-weight: bold;">
                         <td style="padding: 8px; border: 1px solid #ddd;">SUBTOTAL PENDAPATAN</td>
                         <td style="padding: 8px; border: 1px solid #ddd; text-align: center;">' . number_format($totalItems) . '</td>
-                        <td style="padding: 8px; border: 1px solid #ddd; text-align: right; color: #2196f3;">Rp ' . number_format($totalIncome, 0, ',', '.') . '</td>
+                        <td style="padding: 8px; border: 1px solid #ddd; text-align: right; color: #2196f3;">' . formatRupiah($totalIncome) . '</td>
                     </tr>
                 </tbody>
             </table>
@@ -533,13 +556,15 @@ class ReportController extends Controller
         $totalPayments = 0;
         $totalTxCount = 0;
         foreach ($paymentMethods as $row) {
-            $totalPayments += $row['total_amount'];
-            $totalTxCount += $row['tx_count'];
+            $payTotal = (float) ($row['total_amount'] ?? 0);
+            $payCount = (int) ($row['tx_count'] ?? 0);
+            $totalPayments += $payTotal;
+            $totalTxCount += $payCount;
             $html .= '
                     <tr>
-                        <td style="padding: 8px; border: 1px solid #ddd;">' . strtoupper(e($row['payment_method'])) . '</td>
-                        <td style="padding: 8px; border: 1px solid #ddd; text-align: center;">' . number_format($row['tx_count']) . '</td>
-                        <td style="padding: 8px; border: 1px solid #ddd; text-align: right;">Rp ' . number_format($row['total_amount'], 0, ',', '.') . '</td>
+                        <td style="padding: 8px; border: 1px solid #ddd;">' . strtoupper(e($row['payment_method'] ?? '-')) . '</td>
+                        <td style="padding: 8px; border: 1px solid #ddd; text-align: center;">' . number_format($payCount) . '</td>
+                        <td style="padding: 8px; border: 1px solid #ddd; text-align: right;">' . formatRupiah($payTotal) . '</td>
                     </tr>';
         }
         
@@ -547,7 +572,7 @@ class ReportController extends Controller
                     <tr style="background-color: #f1f3f5; font-weight: bold;">
                         <td style="padding: 8px; border: 1px solid #ddd;">SUBTOTAL PENERIMAAN</td>
                         <td style="padding: 8px; border: 1px solid #ddd; text-align: center;">' . number_format($totalTxCount) . '</td>
-                        <td style="padding: 8px; border: 1px solid #ddd; text-align: right; color: #2b8a3e;">Rp ' . number_format($totalPayments, 0, ',', '.') . '</td>
+                        <td style="padding: 8px; border: 1px solid #ddd; text-align: right; color: #2b8a3e;">' . formatRupiah($totalPayments) . '</td>
                     </tr>
                 </tbody>
             </table>
@@ -555,7 +580,7 @@ class ReportController extends Controller
             <div style="margin-top: 40px; text-align: right; font-size: 12px;">
                 <p>Jakarta, ' . date('d-m-Y') . '</p>
                 <p style="margin-top: 60px; font-weight: bold;">( ' . e($this->getCurrentUser()['full_name'] ?? 'Petugas Keuangan') . ' )</p>
-                <p style="color: #666; font-size: 10px;">Kepala Keuangan Rumah Sakit Sehat</p>
+                <p style="color: #666; font-size: 10px;">Kepala Keuangan ' . e($hospital['name']) . '</p>
             </div>
         </div>';
         
@@ -635,7 +660,13 @@ class ReportController extends Controller
         foreach (range('A', 'C') as $col) {
             $sheet2->getColumnDimension($col)->setAutoSize(true);
         }
-        
+
+        if (php_sapi_name() !== 'cli') {
+            while (ob_get_level() > 0) {
+                ob_end_clean();
+            }
+        }
+
         header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
         header('Content-Disposition: attachment;filename="Laporan_Rekap_Keuangan_' . $month . '_' . $year . '.xlsx"');
         header('Cache-Control: max-age=0');
@@ -654,11 +685,12 @@ class ReportController extends Controller
         ];
         $reportTitle = $reportNames[$reportType] ?? 'LAPORAN KUSTOM SIMRS';
         
+        $hospital = BillingService::getHospitalHeader();
         $html = '
         <div style="font-family: Arial, sans-serif; color: #333;">
             <div style="text-align: center; border-bottom: 2px solid #333; padding-bottom: 10px; margin-bottom: 20px;">
-                <h1 style="margin: 0; font-size: 20px;">RUMAH SAKIT SEHAT</h1>
-                <p style="margin: 5px 0 0 0; font-size: 12px; color: #666;">Jl. Kesehatan No. 123, Jakarta - Telp: (021) 555-1234</p>
+                <h1 style="margin: 0; font-size: 20px;">' . e($hospital['name']) . '</h1>
+                <p style="margin: 5px 0 0 0; font-size: 12px; color: #666;">' . e($hospital['address']) . ' - Telp: ' . e($hospital['phone']) . '</p>
                 <h2 style="margin: 15px 0 0 0; font-size: 16px; color: #2196f3;">' . $reportTitle . '</h2>
                 <p style="margin: 5px 0 0 0; font-size: 12px;">Periode: ' . date('d-m-Y', strtotime($startDate)) . ' s/d ' . date('d-m-Y', strtotime($endDate)) . '</p>
             </div>
@@ -710,8 +742,8 @@ class ReportController extends Controller
                 if ($reportType === 'visits') {
                     $html .= '
                         <td style="padding: 6px; border: 1px solid #ddd;">' . e($row['visit_number']) . '</td>
-                        <td style="padding: 6px; border: 1px solid #ddd;">' . date('d-m-Y H:i', strtotime($row['visit_date'])) . '</td>
-                        <td style="padding: 6px; border: 1px solid #ddd;">' . ucfirst(e($row['visit_type'])) . '</td>
+                        <td style="padding: 6px; border: 1px solid #ddd;">' . e(formatDatetime($row['visit_date'] ?? null)) . '</td>
+                        <td style="padding: 6px; border: 1px solid #ddd;">' . ucfirst(e($row['visit_type'] ?? '-')) . '</td>
                         <td style="padding: 6px; border: 1px solid #ddd;">' . e($row['medical_record_number']) . '</td>
                         <td style="padding: 6px; border: 1px solid #ddd;">' . e($row['patient_name']) . '</td>
                         <td style="padding: 6px; border: 1px solid #ddd;">' . e($row['doctor_name'] ?: '-') . '</td>
@@ -719,21 +751,21 @@ class ReportController extends Controller
                 } elseif ($reportType === 'prescriptions') {
                     $html .= '
                         <td style="padding: 6px; border: 1px solid #ddd;">' . e($row['prescription_number']) . '</td>
-                        <td style="padding: 6px; border: 1px solid #ddd;">' . date('d-m-Y H:i', strtotime($row['prescription_date'])) . '</td>
+                        <td style="padding: 6px; border: 1px solid #ddd;">' . e(formatDatetime($row['prescription_date'] ?? null)) . '</td>
                         <td style="padding: 6px; border: 1px solid #ddd;">' . e($row['medical_record_number']) . '</td>
                         <td style="padding: 6px; border: 1px solid #ddd;">' . e($row['patient_name']) . '</td>
                         <td style="padding: 6px; border: 1px solid #ddd;">' . e($row['doctor_name'] ?: '-') . '</td>
-                        <td style="padding: 6px; border: 1px solid #ddd; text-align: center;">' . ucfirst(e($row['status'])) . '</td>
-                        <td style="padding: 6px; border: 1px solid #ddd; text-align: right; font-weight: bold;">Rp ' . number_format($row['total_amount'], 0, ',', '.') . '</td>';
+                        <td style="padding: 6px; border: 1px solid #ddd; text-align: center;">' . ucfirst(e($row['status'] ?? '-')) . '</td>
+                        <td style="padding: 6px; border: 1px solid #ddd; text-align: right; font-weight: bold;">' . formatRupiah($row['total_amount'] ?? 0) . '</td>';
                 } elseif ($reportType === 'lab') {
                     $html .= '
                         <td style="padding: 6px; border: 1px solid #ddd;">' . e($row['order_number']) . '</td>
-                        <td style="padding: 6px; border: 1px solid #ddd;">' . date('d-m-Y H:i', strtotime($row['order_date'])) . '</td>
+                        <td style="padding: 6px; border: 1px solid #ddd;">' . e(formatDatetime($row['order_date'] ?? null)) . '</td>
                         <td style="padding: 6px; border: 1px solid #ddd;">' . e($row['medical_record_number']) . '</td>
                         <td style="padding: 6px; border: 1px solid #ddd;">' . e($row['patient_name']) . '</td>
                         <td style="padding: 6px; border: 1px solid #ddd;">' . e($row['doctor_name'] ?: '-') . '</td>
-                        <td style="padding: 6px; border: 1px solid #ddd; text-align: center;">' . strtoupper(e($row['priority'])) . '</td>
-                        <td style="padding: 6px; border: 1px solid #ddd; text-align: center;">' . ucfirst(e($row['order_status'])) . '</td>';
+                        <td style="padding: 6px; border: 1px solid #ddd; text-align: center;">' . strtoupper(e($row['priority'] ?? '-')) . '</td>
+                        <td style="padding: 6px; border: 1px solid #ddd; text-align: center;">' . ucfirst(e($row['order_status'] ?? '-')) . '</td>';
                 }
                 $html .= '</tr>';
             }

@@ -23,12 +23,16 @@ spl_autoload_register(function ($className) {
     }
 
     // 3. Check modules directory
-    // Extract module name from class name (e.g. DashboardController -> dashboard)
-    $moduleName = strtolower(str_replace(['Controller', 'Model'], '', $className));
-    $moduleFile = APP_PATH . '/modules/' . $moduleName . '/' . $className . '.php';
-    
-    if (file_exists($moduleFile)) {
-        require_once $moduleFile;
-        return;
+    // Extract module name from class name (e.g. MedicalRecordController -> medical_record)
+    $baseName = preg_replace('/(Controller|Model)$/', '', $className);
+    $snakeModule = strtolower(preg_replace('/([A-Z])/', '_$1', lcfirst($baseName)));
+    $flatModule = strtolower($baseName);
+
+    foreach (array_unique([$snakeModule, $flatModule]) as $moduleName) {
+        $moduleFile = APP_PATH . '/modules/' . $moduleName . '/' . $className . '.php';
+        if (file_exists($moduleFile)) {
+            require_once $moduleFile;
+            return;
+        }
     }
 });

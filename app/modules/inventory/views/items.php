@@ -19,32 +19,30 @@ unset($_SESSION['flash']);
         <div class="page-action" style="display: flex; gap: 8px;">
             <?php if ($action === 'list'): ?>
                 <a href="<?= url('inventory/items?action=add') ?>" class="btn btn-primary font-bold font-md">
-                    ➕ Tambah Item Logistik
+                    + Tambah Item Logistik
                 </a>
                 <a href="<?= url('inventory/purchase-orders') ?>" class="btn btn-outline-primary font-bold font-md">
                     <i class="fa fa-shopping-cart"></i> Pengadaan Baru (PO)
                 </a>
             <?php else: ?>
                 <a href="<?= url('inventory/items') ?>" class="btn btn-outline-secondary font-bold font-md">
-                    ◀️ Kembali ke Daftar
+                    &laquo; Kembali ke Daftar
                 </a>
             <?php endif; ?>
         </div>
     </div>
 
-    <!-- Alert Notifications -->
     <?php if ($flash): ?>
         <div class="alert alert-<?= $flash['type'] === 'error' ? 'danger' : $flash['type'] ?> alert-dismissible fade show mt-3" role="alert">
             <strong><?= $flash['type'] === 'error' ? 'Gagal!' : 'Sukses!' ?></strong> <?= e($flash['message']) ?>
         </div>
     <?php endif; ?>
 
-    <!-- Add/Edit Form -->
     <?php if ($action === 'add' || $action === 'edit'): ?>
         <div class="card accessible-card border-primary mt-4 mb-4" style="max-width: 700px;">
             <div class="card-header bg-primary text-white">
                 <h2 class="card-title font-lg text-white mb-0">
-                    <?= $action === 'add' ? '📦 Tambah Barang Inventaris Baru' : '✏️ Edit Barang Inventaris' ?>
+                    <?= $action === 'add' ? 'Tambah Barang Inventaris Baru' : 'Edit Barang Inventaris' ?>
                 </h2>
             </div>
             <div class="card-body">
@@ -112,7 +110,7 @@ unset($_SESSION['flash']);
 
                     <div class="form-actions mt-4 pt-3 border-top" style="display: flex; gap: 8px;">
                         <button type="submit" class="btn btn-primary font-bold font-md py-2 px-4">
-                            💾 Simpan Barang
+                            Simpan Barang
                         </button>
                         <a href="<?= url('inventory/items') ?>" class="btn btn-outline-secondary font-bold font-md py-2 px-4" style="text-decoration: none;">
                             Batal
@@ -213,12 +211,12 @@ unset($_SESSION['flash']);
                                         <td class="text-center">
                                             <div style="display: flex; gap: 4px; justify-content: center;">
                                                 <a href="<?= url('inventory/items?action=edit&id=' . $item['id']) ?>" class="btn btn-sm btn-outline-primary font-bold" style="padding: 2px 6px; font-size: 12px;">
-                                                    ✏️ Edit
+                                                    Edit
                                                 </a>
                                                 <form action="<?= url('inventory/items/delete/' . $item['id']) ?>" method="POST" style="display: inline;" onsubmit="return confirm('Apakah Anda yakin ingin menghapus barang ini?');">
                                                     <?= CSRF::getField() ?>
                                                     <button type="submit" class="btn btn-sm btn-danger font-bold" style="padding: 2px 6px; font-size: 12px; border: none;">
-                                                        🗑️ Hapus
+                                                        Hapus
                                                     </button>
                                                 </form>
                                             </div>

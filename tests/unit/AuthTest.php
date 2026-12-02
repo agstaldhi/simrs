@@ -11,18 +11,14 @@ class AuthTest extends TestCase
 
     protected function setUp(): void
     {
-        // Start database transaction before each test
         Database::beginTransaction();
 
-        // Ensure session is started for CLI testing
-        if (session_status() !== PHP_SESSION_ACTIVE) {
-            @session_start();
+        if (session_status() !== PHP_SESSION_ACTIVE && !headers_sent()) {
+            session_start();
         }
 
-        // Clear session
         $_SESSION = [];
 
-        // Insert a test user
         $hashedPassword = Auth::hashPassword($this->testPassword);
         $this->userId = Database::insert('users', [
             'username' => $this->testUsername,
@@ -32,7 +28,6 @@ class AuthTest extends TestCase
             'is_active' => 1
         ]);
         
-        // Link to role if present
         $role = Database::fetchOne("SELECT id FROM roles WHERE name = 'admin' LIMIT 1");
         if ($role) {
             Database::insert('user_roles', [
@@ -44,10 +39,7 @@ class AuthTest extends TestCase
 
     protected function tearDown(): void
     {
-        // Rollback database transaction after each test to keep DB clean
         Database::rollback();
-
-        // Clear session
         $_SESSION = [];
     }
 
@@ -69,7 +61,6 @@ class AuthTest extends TestCase
         $this->assertEquals('Login berhasil', $result['message']);
         $this->assertEquals($this->userId, $result['user']['id']);
         
-        // Verify session data
         $this->assertTrue(Auth::check());
         $this->assertEquals($this->userId, Auth::id());
         $this->assertEquals($this->testUsername, Auth::user()['username']);
@@ -113,13 +104,12 @@ class AuthTest extends TestCase
 
     public function testRateLimiting()
     {
-        // Max attempts is 5. Let's trigger 5 failed attempts.
         for ($i = 0; $i < 5; $i++) {
             $result = Auth::attempt($this->testUsername, 'WrongPassword!');
             $this->assertFalse($result['success']);
         }
         
-        // The 6th attempt (even with CORRECT password) should be blocked by rate limit
+        // 6th attempt must remain blocked by rate limit even with the correct password
         $result = Auth::attempt($this->testUsername, $this->testPassword);
         $this->assertFalse($result['success']);
         $this->assertStringContainsString('Terlalu banyak percobaan login', $result['message']);
@@ -130,24 +120,19 @@ class AuthTest extends TestCase
         $token = Auth::generatePasswordResetToken($this->testEmail);
         $this->assertNotEmpty($token);
         
-        // Verify valid token
         $user = Auth::verifyPasswordResetToken($token);
         $this->assertNotEmpty($user);
         $this->assertEquals($this->userId, $user['id']);
         
-        // Verify invalid/expired token
         $invalidUser = Auth::verifyPasswordResetToken('invalid_token_123');
         $this->assertFalse($invalidUser);
         
-        // Reset password
         $resetSuccess = Auth::resetPassword($token, 'NewPassword123!');
         $this->assertTrue($resetSuccess);
         
-        // Verify new password works
         $loginResult = Auth::attempt($this->testUsername, 'NewPassword123!');
         $this->assertTrue($loginResult['success']);
         
-        // Verify old password no longer works
         $oldLoginResult = Auth::attempt($this->testUsername, $this->testPassword);
         $this->assertFalse($oldLoginResult['success']);
     }

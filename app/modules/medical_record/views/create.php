@@ -319,7 +319,10 @@ $icd10 = $data['icd10'] ?? [];
                                 option.style.fontSize = '14px';
                                 option.style.borderBottom = '1px solid #f1f3f5';
                                 option.style.transition = 'background 0.2s';
-                                option.innerHTML = `<strong>${item.code}</strong> - ${item.name_id || item.name_en}`;
+                                const codeEl = document.createElement('strong');
+                                codeEl.textContent = item.code || '';
+                                option.appendChild(codeEl);
+                                option.appendChild(document.createTextNode(' - ' + (item.name_id || item.name_en || '')));
                                 
                                 option.addEventListener('mouseenter', function() {
                                     option.style.background = '#f8f9fa';
